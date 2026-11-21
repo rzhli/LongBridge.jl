@@ -216,10 +216,13 @@ end
     @test occursin(sprint(showerror, err.cause), sprint(showerror, err))
 end
 
+# Since upstream v5.5.0 the callback checks `state` first, error redirects
+# included, so every fixture redirect carries the pending authorization's state.
 function _oauth540_callback(url; code = "auth code +/&", state = nothing, error = nothing)
     query = HTTP.queryparams(HTTP.URI(url))
-    fields = isnothing(error) ? (code = code, state = something(state, query["state"])) :
-        (error = error, error_description = "user declined")
+    state = something(state, query["state"])
+    fields = isnothing(error) ? (code = code, state = state) :
+        (error = error, error_description = "user declined", state = state)
     callback = replace(query["redirect_uri"], "localhost" => "127.0.0.1")
     HTTP.get(callback; query = Dict(string(k) => v for (k, v) in pairs(fields)),
         status_exception = false, retry = false, request_timeout = 5)
@@ -276,8 +279,9 @@ end
                 @test verifiers[1] != verifiers[2]
                 @test states[1] != states[2]
 
+                # A mismatched state no longer ends the flow with code 8; it is
+                # ignored (see test_v5_5_0_sync.jl).
                 for (open_url, expected_code) in [
-                    (url -> _oauth540_callback(url; state = "wrong"), 8),
                     (url -> _oauth540_callback(url; error = "access_denied"), 5),
                     (url -> _oauth540_callback(url; code = ""), 5),
                     (_ -> error("browser failed"), 0),

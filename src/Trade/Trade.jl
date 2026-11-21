@@ -11,7 +11,8 @@ using ..Errors
 using ..TradePush
 using ..TradeProtocol
 using ..USProtocol
-using ..Utils: construct, to_china_time, safeparse, symbol_to_counter_id, Dec64
+using ..Utils:
+    construct, to_china_time, safeparse, normalize_symbol, symbol_to_counter_id, Dec64
 using ..Commands:
     AbstractCommand, HttpGetCmd, HttpPostCmd, HttpPutCmd, HttpDeleteCmd, DisconnectCmd
 
@@ -35,6 +36,7 @@ export TradeContext,
     fund_positions,
     stock_positions,
     margin_ratio,
+    risk_assessment,
     order_detail,
     estimate_max_purchase_quantity,
     us_query_orders,
@@ -410,6 +412,11 @@ function to_dict(opts)
             key = string(name)
             if name === :delayed_until
                 d[key] = _delayed_until_timestamp(val)
+            elseif name === :symbol && val isa AbstractString
+                # 交易 / 资产接口的 HK 代码不带 App 显示的前导零：`00700.HK` 按原样
+                # 发出时 `/v1/asset/stock` 会返回 200 但没有持仓，看起来像空账户而
+                # 不是参数错误，所以出站前统一规范成 `700.HK`（其他市场原样）。
+                d[key] = normalize_symbol(val)
             elseif val isa Union{SubmitAttachedParams,ReplaceAttachedParams}
                 d[key] = to_dict(val)
             elseif val isa Date || val isa DateTime
@@ -624,6 +631,25 @@ function today_executions(ctx::TradeContext; symbol::Union{String,Nothing} = not
     end
 end
 
+# `has_more` 缺失时按 false 处理（与上游的 `#[serde(default)]` 一致）；出现但不是
+# 布尔值（包括 null）则视为解码错误，而不是悄悄返回被截断的列表。
+function _has_more(data)
+    more = get(data, :has_more, false)
+    more isa Bool || throw(ArgumentError(
+        "unexpected `has_more` value in the order history response: $(repr(more))",
+    ))
+    return more
+end
+
+"""
+    history_orders(ctx; symbol, status, side, start_at, end_at) -> DataFrame
+
+Orders in the requested window, every page of them. The endpoint caps a response
+at 1000 records and reports the overflow in `has_more`, so the SDK walks the
+1-based `page` parameter until it is false: one request per page. Narrow
+`start_at` / `end_at` to bound the request count; with neither set the server
+defaults to a 90-day window.
+"""
 function history_orders(
     ctx::TradeContext;
     symbol::Union{String,Nothing} = nothing,
@@ -639,12 +665,30 @@ function history_orders(
         start_at = start_at,
         end_at = end_at,
     )
-    cmd = HttpGetCmd("/v1/trade/order/history", to_dict(options), Channel(1))
-    resp = request(ctx, cmd)
-    resp.code == 0 ||
-        @lperror(resp.code, resp.message, get(resp.headers, "x-request-id", nothing))
-    orders =
-        JSON.parse(JSON.json(map(_parse_order_data, resp.data.orders)), Vector{Order})
+    params = to_dict(options)
+    # 端点每页上限 1000 条，溢出通过 `has_more` 报告：按 1 起始的 `page` 参数翻页
+    # 直到其为 false。用 `order_id` 去重，某页无新增即停止，防止网关忽略 `page`
+    # 造成死循环；上限 1000 页作为兜底。与 `history_executions` 一致。
+    orders = Order[]
+    seen = Set{String}()
+    for page = 1:1000
+        page_params = merge(params, Dict{String,Any}("page" => page))
+        cmd = HttpGetCmd("/v1/trade/order/history", page_params, Channel(1))
+        resp = request(ctx, cmd)
+        resp.code == 0 ||
+            @lperror(resp.code, resp.message, get(resp.headers, "x-request-id", nothing))
+        has_more = _has_more(resp.data)
+        rows = resp.data.orders
+        isempty(rows) && break
+        added = 0
+        for order in JSON.parse(JSON.json(map(_parse_order_data, rows)), Vector{Order})
+            order.order_id in seen && continue
+            push!(seen, order.order_id)
+            push!(orders, order)
+            added += 1
+        end
+        (has_more && added > 0) || break
+    end
     _orders_to_dataframe(orders)
 end
 
@@ -801,11 +845,29 @@ end
 
 """AP accounts only; no US equivalent. US account margin is in `us_cash_and_buy_power(ctx).margin_status`."""
 function margin_ratio(ctx::TradeContext, symbol::AbstractString)
-    params = Dict{String,Any}("symbol" => String(symbol))
+    params = Dict{String,Any}("symbol" => normalize_symbol(symbol))
     cmd = HttpGetCmd("/v1/risk/margin-ratio", params, Channel(1), :ap)
     resp = request(ctx, cmd)
     if resp.code == 0
         return construct(MarginRatio, resp.data)
+    else
+        @lperror(resp.code, resp.message, get(resp.headers, "x-request-id", nothing))
+    end
+end
+
+"""
+    risk_assessment(ctx::TradeContext) -> RiskAssessment
+
+Get the risk assessment (suitability questionnaire) result of the current
+member from `GET /v1/members/me/risk-assessment`: risk level, score,
+professional-investor status and the approval state of each item. See
+[`RiskAssessment`](@ref) for the field semantics and the lenient decoding.
+"""
+function risk_assessment(ctx::TradeContext)
+    cmd = HttpGetCmd("/v1/members/me/risk-assessment", Dict{String,Any}(), Channel(1))
+    resp = request(ctx, cmd)
+    if resp.code == 0
+        return construct(RiskAssessment, resp.data)
     else
         @lperror(resp.code, resp.message, get(resp.headers, "x-request-id", nothing))
     end

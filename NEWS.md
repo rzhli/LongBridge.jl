@@ -1,5 +1,47 @@
 # Release Notes
 
+## v0.16.0 (2026-11-21)
+
+Syncs `longbridge/openapi` v5.5.0 (`4fddc667`), including #625–#628.
+
+### New features
+
+- Adds `risk_assessment(ctx::TradeContext)` and `RiskAssessment`: the member's risk assessment (suitability questionnaire) result from `GET /v1/members/me/risk-assessment` — risk level, score, professional-investor status and the approval state of each item. AP and US credentials both work. The type mirrors the server response field for field: `risk`, `pi`, `approvals`, `re_authentication`, `pi_end_at`, `deadlines`, `risk_assessment_at`, `score` and `strategy_risk_levels`.
+- Nothing is interpreted or unit-converted. The risk scale and the PI codes are undocumented, so do not infer an ordering from them; `pi_end_at` and `deadlines` stay raw integers because their unit (seconds or milliseconds) is undocumented; `risk_assessment_at` stays the server's date string, and an empty value does not by itself mean "never assessed"; approval values are strings (`is_corporate_client` arrives as `"true"` / `"false"`), not booleans.
+- Decoding is lenient, so a change in how the gateway encodes a value cannot fail the call. Integers accept JSON integers or integer strings (the gateway sends int64 as strings); null, booleans, floats, malformed strings and out-of-range values become `0`. String fields, approval values and strategy risk levels keep strings, turn null into `""` and render any other value as compact JSON text. A map or list field holding anything other than a JSON object / array becomes empty. A successful response without a `data` object is still an error.
+- `pi` and `score` are `Int32`, `pi_end_at` is `Int64`, and the maps are `Dict{String,String}` / `Dict{String,Int64}`. Upstream's maps are key-ordered; a Julia `Dict` iterates in no particular order, so sort the keys when the order matters (`show` does).
+
+### Fixes
+
+- `history_orders` returns every page. The endpoint caps a response at 1000 records and reports the overflow in `has_more`, which the SDK dropped, so a window holding more than 1000 orders silently produced a truncated DataFrame with no way to tell. It now walks the 1-based `page` parameter until `has_more` is false, dedupes by order ID and stops at a page that adds nothing new, bounded to 1000 pages, exactly like `history_executions`. The return type and columns are unchanged. An absent `has_more` defaults to false; a present value that is not a boolean, including null, raises instead of truncating.
+- Trade and asset calls accept the zero-padded HK symbols the Longbridge apps display: `00700.HK` is sent as `700.HK`. Previously `/v1/asset/stock?symbol=00700.HK` answered 200 with no positions, so a padded symbol looked like an empty account rather than a mistake. Covers `stock_positions`, `history_orders`, `today_orders`, `history_executions`, `today_executions`, `all_executions`, `cash_flow`, `margin_ratio`, `estimate_max_purchase_quantity` and `submit_order`. Symbols of every other market, A-share codes such as `000001.SZ` included, are sent unchanged, and an all-zero HK code is left alone. Option structs keep the caller's spelling; the symbol is canonicalized when the request is built.
+- Quote `subscribe`, `unsubscribe`, `subscribe_candlesticks` and `unsubscribe_candlesticks` canonicalize HK symbols the same way. Upstream's subscription calls have always done so; this SDK sent the symbol as given, which this release would have left inconsistent with the trade calls. The symbols returned by `subscribe` and tracked for resubscription are the canonical ones, which is also how pushes and the local cache are keyed. The `realtime_*` cache readers still take the symbol as given, as upstream does.
+- OAuth authorization errors redirected back by the server keep their `error_description`, e.g. `OAuth authorization failed: internal_server_error: validate client err:oauth client not found`, which makes an unknown or placeholder client ID easy to spot. This SDK already appended the description; it is now sanitized: control characters, line/paragraph separators, zero-width characters, bidirectional overrides and malformed UTF-8 become spaces (which also defuses an ANSI escape sequence), and `error` and `error_description` are each capped at 512 characters, with `…` appended when truncated. The browser callback page shows the same text.
+
+### Security
+
+- The OAuth callback checks `state` before anything else, error redirects included. Previously the error branch ran first, so any web page could end a pending authorization with an error text of its choosing by sending the browser to `http://localhost:<port>/callback?error=…`. A callback whose `state` is wrong, missing or unreadable is now answered with an error page and ignored, and the flow keeps waiting for the real redirect. One warning is logged per flow, however often such a request is repeated.
+- The callback pages are HTML (`text/html; charset=utf-8`) and show the reason for a failed authorization; redirect-supplied text is HTML-escaped. v0.15.0 used a fixed error body. v0.4.0–v0.14.0 echoed the raw `error` value in a response without an explicit Content-Type, so its browser rendering depended on content sniffing.
+
+### Migration
+
+- `history_orders` issues one request per page instead of always one, so a wide window takes longer and consumes more of the rate limit. Narrow `start_at` / `end_at` if that matters; with neither set the server defaults to a 90-day window.
+- The browser authorization flow no longer raises `OAuthErrorCode.CsrfTokenMismatch` (8). A redirect with a wrong or missing `state` leaves the flow waiting, so without a valid redirect it ends with `AuthorizationTimeout` (6) after 5 minutes. Code matching code 8 from `build` should handle code 6 instead; the enum member and its number are kept.
+- An error redirect is only honored when it carries the pending authorization's `state`, as RFC 6749 requires of the server. A hand-written redirect such as `/callback?error=access_denied` without it is ignored.
+- Quote `subscribe` reports canonical symbols: subscribing `00700.HK` returns, tracks and receives pushes for `700.HK`.
+
+### Scope
+
+- TLS trust (#628) needs no Julia change, and nothing is widened in this release. The SDK pins no roots of its own: HTTP.jl verifies against `NetworkOptions.ca_roots_path()` for REST, OAuth and WebSocket connections alike. On Linux and BSD that is the operating system's certificate bundle (the roots shipped with Julia are used only when no system bundle is found), so a CA installed in the OS store, such as a TLS-inspecting proxy's, was already trusted. On macOS and Windows the roots shipped with Julia are used and the system keychain / certificate store is not read; behind an inspecting proxy, point `SSL_CERT_FILE` (or `JULIA_SSL_CA_ROOTS_PATH`) at a PEM bundle that contains the proxy's root. That variable replaces the root set, it does not add to it.
+- Upstream's internal change (the WebSocket TLS connector and the OAuth token HTTP client are each built once) has no counterpart: REST and OAuth token requests have shared one process-wide HTTP client since v0.9.3, and WebSocket handshakes reuse it.
+- `ValuationMetricData` / `ValuationHistoryMetric` gain docstrings carrying upstream's clarification: `high` / `low` are the bounds of the fair-value band, not the period maximum / minimum.
+- The C, C++, Java, Node.js and Python binding changes require no Julia changes. Both READMEs document the release. The gitignored local `quote_test.jl` and `trade_test.jl` include OAuth timeout handling and TLS notes; their examples demonstrate canonical subscription symbols, padded HK trade queries, risk assessment and a bounded order-history window.
+
+### Validation
+
+- Offline and loopback regressions cover risk-assessment decoding and both data centers, normalized symbols in trade requests and quote subscriptions, order pagination and duplicate/error/empty-page handling, and OAuth state validation, timeout, error descriptions and HTML escaping. Tests use temporary credentials and storage.
+- On Julia 1.13.4, `julia --startup-file=no --compiled-modules=existing --compile=min --project=. -e 'using Test; @testset "LongBridge regression" begin include("test/runtests.jl") end'` passes all 4,117 assertions. Another 48 checks validate release metadata, exports, all 24 Julia code blocks in both READMEs and the syntax of the local query scripts and valuation example. `git diff --check` passes. Project and Manifest package versions are 0.16.0; dependency versions are unchanged.
+
 ## v0.15.0 (2026-11-09)
 
 Syncs `longbridge/openapi` v5.4.0 (`63abe9a8`), including #615–#617, #620 and #622.

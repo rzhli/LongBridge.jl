@@ -48,6 +48,7 @@ export Command,
     Order,
     PushOrderChanged,
     MarginRatio,
+    RiskAssessment,
     CommissionFreeStatus,
     DeductionStatus,
     ChargeCategoryCode,
@@ -866,6 +867,138 @@ function Base.show(io::IO, r::MarginRatio)
     print(
         io,
         "MarginRatio(im_factor: $(r.im_factor), mm_factor: $(r.mm_factor), fm_factor: $(r.fm_factor))",
+    )
+end
+
+# --- Lenient decoders for RiskAssessment (upstream serde_utils `*_lenient`) ---
+
+# A JSON integer or an integer string (the gateway sends int64 as strings).
+# Anything else (null, booleans, floats, non-numeric strings, values outside
+# Int64) becomes 0, so a change in how a number is encoded cannot fail the call.
+# Strings follow upstream's grammar exactly: surrounding whitespace, one
+# optional sign, decimal digits. Julia's own parser would also take `0x10` or
+# `- 5`.
+function _lenient_int(value)::Int64
+    value isa Bool && return 0
+    n = if value isa Integer
+        value
+    elseif value isa AbstractString
+        text = strip(value)
+        occursin(r"^[+-]?[0-9]+\z", text) ? tryparse(Int64, text; base = 10) : nothing
+    else
+        nothing
+    end
+    (isnothing(n) || !(typemin(Int64) <= n <= typemax(Int64))) && return 0
+    return Int64(n)
+end
+
+function _lenient_int32(value)::Int32
+    n = _lenient_int(value)
+    return typemin(Int32) <= n <= typemax(Int32) ? Int32(n) : Int32(0)
+end
+
+# Strings as-is, null as an empty string, anything else as compact JSON text.
+_lenient_string(value)::String =
+    value isa AbstractString ? String(value) : isnothing(value) ? "" : JSON.json(value)
+
+# Anything other than a JSON array (null, an object, a scalar) becomes empty.
+_lenient_string_vec(value) =
+    value isa AbstractVector ? String[_lenient_string(item) for item in value] : String[]
+
+# Anything other than a JSON object (null, an array such as `[]`, a scalar)
+# becomes an empty map.
+function _lenient_map(decode, ::Type{V}, value) where {V}
+    out = Dict{String,V}()
+    value isa AbstractDict || return out
+    for (key, item) in value
+        out[String(key)] = decode(item)
+    end
+    return out
+end
+
+"""
+Risk assessment (suitability questionnaire) result of the current member, from
+`GET /v1/members/me/risk-assessment` (see `risk_assessment`). It mirrors the
+server response field for field; nothing is interpreted or unit-converted:
+
+- `risk`: risk level of the latest questionnaire (e.g. `"A5"`). The scale is
+  not documented, so do not infer an ordering between levels. May be empty.
+- `pi`: professional-investor (PI) status code. The code values are not
+  documented; treat it as opaque.
+- `approvals`: approval states keyed by item (e.g. `car`, `cka`, `risk_audit`,
+  `is_corporate_client`). Values are the server's strings, not booleans:
+  `is_corporate_client` arrives as `"true"` / `"false"`.
+- `re_authentication`: re-authentication flag (empty when not set).
+- `pi_end_at`: PI status end time as a raw integer (`0` when not set). Its unit
+  (seconds or milliseconds) is not documented, so it is not converted.
+- `deadlines`: deadlines keyed by item; raw integers with the same unit caveat.
+- `risk_assessment_at`: date of the latest assessment as the server's string
+  (e.g. `"2026-10-14"`); the `yyyy-mm-dd` form is not guaranteed. Null and
+  absent also decode to `""`, so empty does not by itself mean "never assessed".
+- `score`: questionnaire score.
+- `strategy_risk_levels`: strategy risk levels. What they permit is not
+  documented; do not read them as a trading entitlement.
+
+Decoding is lenient, so a change in how the gateway encodes a value cannot fail
+the call: integers accept JSON integers or integer strings and anything else
+(null, booleans, floats, out-of-range values) becomes `0`; string fields,
+approval values and strategy risk levels keep strings, turn null into `""` and
+render any other value as compact JSON text; a map or list field holding
+anything other than a JSON object / array becomes empty. The maps are `Dict`s,
+whose iteration order is unspecified: sort the keys when the order matters.
+"""
+@nonstruct struct RiskAssessment
+    risk::String
+    pi::Int32
+    approvals::Dict{String,String}
+    re_authentication::String
+    pi_end_at::Int64
+    deadlines::Dict{String,Int64}
+    risk_assessment_at::String
+    score::Int32
+    strategy_risk_levels::Vector{String}
+end
+
+function JSON.lift(::Type{RiskAssessment}, obj::AbstractDict)
+    field(name) = get(obj, name, nothing)
+    RiskAssessment(
+        _lenient_string(field("risk")),
+        _lenient_int32(field("pi")),
+        _lenient_map(_lenient_string, String, field("approvals")),
+        _lenient_string(field("re_authentication")),
+        _lenient_int(field("pi_end_at")),
+        _lenient_map(_lenient_int, Int64, field("deadlines")),
+        _lenient_string(field("risk_assessment_at")),
+        _lenient_int32(field("score")),
+        _lenient_string_vec(field("strategy_risk_levels")),
+    )
+end
+construct(::Type{RiskAssessment}, obj::JSONObject) = JSON.lift(RiskAssessment, obj)
+
+# Upstream's maps are key-ordered; a `Dict` is not. Serialize (and show) them in
+# key order so the output does not depend on hashing.
+_key_sorted(d::Dict{String,V}) where {V} =
+    JSON.Object{String,V}(key => d[key] for key in sort!(collect(keys(d))))
+
+JSON.lower(value::RiskAssessment) = NamedTuple{fieldnames(RiskAssessment)}(Tuple(
+    (item = getfield(value, field); item isa Dict ? _key_sorted(item) : item)
+    for field in fieldnames(RiskAssessment)
+))
+
+function Base.show(io::IO, r::RiskAssessment)
+    entries(d) = join(("$key: $(repr(value))" for (key, value) in _key_sorted(d)), ", ")
+    print(
+        io,
+        "RiskAssessment(risk: ", repr(r.risk),
+        ", pi: ", r.pi,
+        ", approvals: {", entries(r.approvals), "}",
+        ", re_authentication: ", repr(r.re_authentication),
+        ", pi_end_at: ", r.pi_end_at,
+        ", deadlines: {", entries(r.deadlines), "}",
+        ", risk_assessment_at: ", repr(r.risk_assessment_at),
+        ", score: ", r.score,
+        ", strategy_risk_levels: ", r.strategy_risk_levels,
+        ")",
     )
 end
 

@@ -577,6 +577,11 @@ function construct(::Type{ValuationPoint}, obj::JSONObject)
     )
 end
 
+"""
+One valuation metric with its history. `high` / `low` are the upper / lower
+bound of the fair-value band, not the maximum / minimum of the period: the
+series in `list` can rise above `high` or fall below `low`.
+"""
 struct ValuationMetricData
     desc::String
     high::Union{Dec64,Nothing}
@@ -625,6 +630,11 @@ construct(::Type{ValuationData}, obj::JSONObject) =
 
 # ── valuation_history ──────────────────────────────────────────────
 
+"""
+One valuation-history metric. `high` / `low` are the upper / lower bound of the
+fair-value band, not the maximum / minimum of the period: the series in `list`
+can rise above `high` or fall below `low`.
+"""
 struct ValuationHistoryMetric
     desc::String
     high::Union{Dec64,Nothing}

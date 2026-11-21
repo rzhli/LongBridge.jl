@@ -92,6 +92,7 @@ using ..Utils:
     JSONObject,
     to_namedtuple,
     to_china_time,
+    normalize_symbol,
     symbol_to_counter_id,
     counter_id_to_symbol,
     lookup_counter_id,
@@ -780,7 +781,8 @@ function subscribe(
     sub_types::AbstractVector{SubType.T};
     is_first_push::Bool = false,
 )
-    symbol_list = String[String(symbol) for symbol in symbols]
+    # 与上游一致：订阅用规范代码（`00700.HK` -> `700.HK`），推送与本地缓存也以它为键。
+    symbol_list = String[normalize_symbol(symbol) for symbol in symbols]
     type_list = collect(sub_types)
     req = QuoteSubscribeRequest(symbol_list, type_list, is_first_push)
     cmd = GenericRequestCmd(QuoteCommand.Subscribe, req, QuoteSubscribeResponse, Channel(1))
@@ -794,7 +796,7 @@ function unsubscribe(
     symbols::AbstractVector{<:AbstractString},
     sub_types::AbstractVector{SubType.T},
 )
-    symbol_list = String[String(symbol) for symbol in symbols]
+    symbol_list = String[normalize_symbol(symbol) for symbol in symbols]
     type_list = collect(sub_types)
     req = QuoteUnsubscribeRequest(symbol_list, type_list, false)
     cmd = GenericRequestCmd(
@@ -1647,6 +1649,7 @@ function subscribe_candlesticks(
     period::CandlePeriod.T;
     count::Int = 1000,
 )
+    symbol = normalize_symbol(symbol)
     # First subscribe to candlestick push events
     subscribe(ctx, [symbol], [SubType.QUOTE])  # Need quote subscription for candlestick updates
 
@@ -1686,7 +1689,7 @@ end
 Unsubscribe from real-time candlestick updates and clear cached data.
 """
 function unsubscribe_candlesticks(ctx::QuoteContext, symbol::String, period::CandlePeriod.T)
-    clear_candlesticks!(ctx.inner.store, symbol, Int(period))
+    clear_candlesticks!(ctx.inner.store, normalize_symbol(symbol), Int(period))
 end
 
 function disconnect!(ctx::QuoteContext)

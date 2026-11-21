@@ -4,7 +4,14 @@ using JSON, HTTP, EnumX
 
 export LongBridgeError, UnexpectedHttpResponse, OAuthError, OAuthErrorCode, @lperror, ApiResponse
 
-"""Stable OAuth error codes, matching upstream openapi v5.4.0. Codes are never reused."""
+"""
+Stable OAuth error codes, matching upstream openapi v5.5.0. Codes are never reused.
+
+`CsrfTokenMismatch` (8) is no longer returned by the browser authorization flow:
+a callback whose `state` does not match is ignored and the flow keeps waiting,
+ending with `AuthorizationTimeout` (6) if no valid redirect follows. The code is
+kept for compatibility.
+"""
 @enumx OAuthErrorCode begin
     Other = 0
     NoTokenAvailable = 1

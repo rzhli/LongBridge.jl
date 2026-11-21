@@ -237,7 +237,7 @@ export OrderType,
     OutsideRTH,
     TopicType
 
-export AttachedOrderDetail
+export AttachedOrderDetail, RiskAssessment
 
 # --- Trade (交易模块) ---
 # Context
@@ -249,6 +249,7 @@ export today_orders, history_orders, today_executions, history_executions, all_e
 # 账户信息
 export account_balance,
     cash_flow, stock_positions, fund_positions, margin_ratio, estimate_max_purchase_quantity
+export risk_assessment
 # 推送
 export set_on_order_changed
 

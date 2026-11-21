@@ -1,7 +1,7 @@
 module OAuth
 
 using HTTP, JSON, Random, SHA, Base64
-using Base.Threads: ReentrantLock
+using Base.Threads: ReentrantLock, Atomic, atomic_xchg!
 
 using ..Errors: OAuthError, OAuthErrorCode
 using ..HttpClient: HTTP_CLIENT, OAUTH_REQUEST_KW, OAUTH_TOKEN_TIMEOUT
@@ -340,6 +340,105 @@ function clear!(handle::OAuthHandle)
     end
 end
 
+# ==================== Callback Page ====================
+
+# Longest error text taken from the redirect, in characters.
+const MAX_ERROR_LEN = 512
+
+const CALLBACK_STYLE = "<style>html { font-family: system-ui, -apple-system, " *
+    "BlinkMacSystemFont, sans-serif; font-size: 16px; color: #e0e0e0; " *
+    "background: #202020; padding: 2rem; text-align: center; } </style>"
+
+# The error text comes from the redirect query string, so it must not be echoed
+# into the page as raw HTML.
+_escape_html(text::AbstractString) = replace(text, '&' => "&amp;", '<' => "&lt;",
+    '>' => "&gt;", '"' => "&quot;", '\'' => "&#39;")
+
+# Characters that can hide or reorder text in a terminal or log: control
+# characters, line and paragraph separators, zero-width characters and
+# bidirectional overrides. A percent-decoded query can also hold malformed
+# UTF-8, which is treated the same way.
+_is_unsafe_char(c::AbstractChar) = !isvalid(c) || iscntrl(c) ||
+    '\u200b' <= c <= '\u200f' || '\u2028' <= c <= '\u202e' ||
+    '\u2060' <= c <= '\u2069' || c == '\ufeff'
+
+# Make redirect-supplied text safe to put in an error, a log line or a terminal.
+# Unsafe characters become spaces, which also defuses an ANSI escape sequence:
+# only its leading ESC is a control character, the rest stays as literal text.
+# The length is capped, with `…` appended when the value was truncated.
+function _sanitize(text::AbstractString)
+    io = IOBuffer()
+    for (index, c) in enumerate(text)
+        if index > MAX_ERROR_LEN
+            print(io, '…')
+            break
+        end
+        print(io, _is_unsafe_char(c) ? ' ' : c)
+    end
+    return String(take!(io))
+end
+
+# RFC 6749 §4.1.2.1: `error`, followed by the human-readable
+# `error_description` when present. Each part is sanitized and capped on its own.
+_callback_error_message(code::AbstractString, description::AbstractString) =
+    isempty(description) ? _sanitize(code) :
+    string(_sanitize(code), ": ", _sanitize(description))
+
+_callback_page(status::Integer, content::AbstractString) = HTTP.Response(
+    status,
+    ["Content-Type" => "text/html; charset=utf-8"];
+    body = "<html><body>$CALLBACK_STYLE$content</body></html>",
+)
+
+# Answer one request to the local callback server. `deliver` receives the
+# authorization code or an `OAuthError`; only its first call counts.
+#
+# The redirect's `state` is checked before anything else, error redirects
+# included. A request whose state is wrong, missing or unreadable is answered
+# with an error page and otherwise ignored: the flow keeps waiting for the real
+# redirect, so another web page can neither end it nor inject an error text of
+# its choosing. `mismatch_warned` limits the warning to one per flow, because
+# such a page can repeat the request for as long as the flow waits.
+function _handle_callback(request::HTTP.Request, expected_state::AbstractString, deliver,
+    mismatch_warned::Atomic{Bool})
+    uri = try
+        HTTP.URI(request.target)
+    catch
+        return HTTP.Response(400; body = "Bad Request") # not a parseable target
+    end
+    uri.path == "/callback" || return HTTP.Response(404; body = "Not Found")
+    request.method == "GET" || return HTTP.Response(405; body = "Method Not Allowed")
+    params = try
+        HTTP.queryparams(uri)
+    catch
+        nothing # malformed percent-encoding
+    end
+    if isnothing(params) || get(params, "state", nothing) != expected_state
+        atomic_xchg!(mismatch_warned, true) ||
+            @warn "Ignoring OAuth callback with a mismatched state (possible CSRF attempt); still waiting for the authorization redirect"
+        return _callback_page(400, "<h1>Not the pending authorization</h1>" *
+            "<p>This page belongs to an earlier or different authorization request. " *
+            "Finish the authorization in the most recently opened window.</p>")
+    end
+
+    err = get(params, "error", "")
+    code = get(params, "code", "")
+    if !isempty(err)
+        message = _callback_error_message(err, get(params, "error_description", ""))
+        deliver(OAuthError(OAuthErrorCode.AuthorizationFailed,
+            "OAuth authorization failed: $message"))
+        return _callback_page(400,
+            "<h1>Authorization Failed</h1><p>Error: $(_escape_html(message))</p>")
+    elseif isempty(code)
+        deliver(OAuthError(OAuthErrorCode.AuthorizationFailed, "No authorization code received"))
+        return _callback_page(400,
+            "<h1>Authorization Failed</h1><p>Error: No authorization code received</p>")
+    end
+    deliver(code)
+    return _callback_page(200, "<h1>✓ Authorization Successful!</h1>" *
+        "<p>You can close this window and return to the terminal.</p>")
+end
+
 # ==================== Authorization Flow ====================
 
 """
@@ -348,8 +447,13 @@ end
 Run the full browser-based OAuth authorization flow:
 1. Start local HTTP callback server
 2. Open authorization URL in browser
-3. Wait for callback with authorization code
+3. Wait for the callback that carries this flow's `state`; any other callback is
+   answered with an error page and ignored
 4. Exchange code and the matching PKCE verifier for tokens
+
+An error redirect fails with `AuthorizationFailed`, including the server's
+`error_description`. Without a valid redirect the flow ends with
+`AuthorizationTimeout` after 5 minutes.
 """
 authorize!(handle::OAuthHandle, open_url_fn) = _authorize!(handle, open_url_fn, _post_token)
 
@@ -375,31 +479,11 @@ function _authorize!(handle::OAuthHandle, open_url_fn, post_token; auth_timeout 
             end
         end
 
+        mismatch_warned = Atomic{Bool}(false)
         server = _oauth_try(OAuthErrorCode.BindCallbackFailed,
             "failed to bind callback server on port $(handle.callback_port)") do
             HTTP.serve!("127.0.0.1", Int(handle.callback_port)) do request::HTTP.Request
-                uri = HTTP.URI(request.target)
-                uri.path == "/callback" || return HTTP.Response(404; body = "Not Found")
-                request.method == "GET" || return HTTP.Response(405; body = "Method Not Allowed")
-                params = HTTP.queryparams(uri)
-                state = get(params, "state", "")
-                code = get(params, "code", "")
-                err = get(params, "error", "")
-                if !isempty(err)
-                    description = get(params, "error_description", "")
-                    message = "OAuth authorization failed: $err"
-                    isempty(description) || (message *= ": $description")
-                    deliver(OAuthError(OAuthErrorCode.AuthorizationFailed, message))
-                    return HTTP.Response(400; body = "Authorization failed. You can close this window.")
-                elseif state != csrf_state
-                    deliver(OAuthError(OAuthErrorCode.CsrfTokenMismatch, "CSRF token mismatch"))
-                    return HTTP.Response(400; body = "CSRF state mismatch. Please try again.")
-                elseif isempty(code)
-                    deliver(OAuthError(OAuthErrorCode.AuthorizationFailed, "No authorization code received"))
-                    return HTTP.Response(400; body = "No authorization code received.")
-                end
-                deliver(code)
-                return HTTP.Response(200; body = "Authorization successful! You can close this window.")
+                _handle_callback(request, csrf_state, deliver, mismatch_warned)
             end
         end
 

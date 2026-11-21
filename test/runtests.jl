@@ -65,6 +65,10 @@ include("test_v5_3_0_sync.jl")
 # v0.15.0 / upstream v5.4.0: OAuth lifecycle, PKCE, typed errors and deadlines.
 include("test_v5_4_0_sync.jl")
 
+# v0.16.0 / upstream v5.5.0: risk assessment, paged order history, canonical HK
+# symbols and hardened OAuth callbacks.
+include("test_v5_5_0_sync.jl")
+
 # JSON3.jl -> JSON.jl 1.0 迁移：解析/构造行为回归
 include("test_json_migration.jl")
 

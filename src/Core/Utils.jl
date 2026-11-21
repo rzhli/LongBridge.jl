@@ -8,6 +8,7 @@ export to_namedtuple,
     utc_iso8601,
     to_dataframe,
     safeparse,
+    normalize_symbol,
     symbol_to_counter_id,
     index_symbol_to_counter_id,
     counter_id_to_symbol,
@@ -186,6 +187,34 @@ function _parse_optional_decimal(v::AbstractString)
     return tryparse(Dec64, s)
 end
 _parse_optional_decimal(v::Number) = Dec64(v)
+
+# ── Symbol 规范化 ──────────────────────────────────────────────────
+
+"""
+    normalize_symbol(symbol) -> String
+
+Canonicalize a security symbol for the LongBridge gateway. HK symbols are
+carried without the leading zeros the LongBridge apps display, so `00700.HK`
+becomes `700.HK`. Symbols of every other market, A-share codes such as
+`000001.SZ` included, are returned unchanged, and an all-zero HK code is left
+alone rather than trimmed away to a bare `.HK`.
+
+The market is the text after the first `.`; it is compared with `HK` ignoring
+ASCII case and its spelling is preserved (`00700.hk` → `700.hk`). Mirrors
+upstream `types::normalize_symbol` (openapi v5.5.0).
+"""
+function normalize_symbol(symbol::AbstractString)
+    s = String(symbol)
+    dot = findfirst('.', s)
+    isnothing(dot) && return s
+    market = SubString(s, nextind(s, dot))
+    (ncodeunits(market) == 2 && isascii(market) && uppercase(market) == "HK") || return s
+    # `s` contains a '.', so a non-'0' character always exists. When it is the
+    # dot itself the code is empty or all zeros: keep such a symbol verbatim.
+    kept = findfirst(!=('0'), s)
+    (kept == firstindex(s) || kept == dot) && return s
+    return String(SubString(s, kept))
+end
 
 # ── Symbol ↔ counter_id 转换 ────────────────────────────────────────
 

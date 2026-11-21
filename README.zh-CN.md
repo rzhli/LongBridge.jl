@@ -6,20 +6,20 @@
 ## 更新日志
 详细更新说明请见 [NEWS.md](NEWS.md)。
 
-最新版本：**v0.15.0** —— 同步上游 openapi v5.4.0：OAuth 撤销、本地清理、PKCE 与类型化错误。
+最新版本：**v0.16.0** —— 同步上游 openapi v5.5.0：风险测评、完整的历史订单、补零的港股代码，以及加固后的 OAuth 回调。
 
-### v0.15.0 更新要点
+### v0.16.0 更新要点
 
-- 新增 `revoke!(oauth)` 服务端撤销和 `clear!(oauth)` 本地清理，与令牌刷新串行执行。
-- 浏览器授权使用 PKCE（S256），支持 public 客户端。
-- OAuth 异常提供稳定错误码，保留服务端拒绝原因和底层网络异常。
-- 刷新和撤销请求总超时为 30 秒，授权码交换总超时为 35 秒。
+- 新增 `risk_assessment(ctx)`：返回会员的风险等级、得分、专业投资者状态和各项审批状态，宽松解码为 `RiskAssessment`。
+- `history_orders` 返回全部分页，不再悄悄停在前 1000 条。
+- 交易 / 资产接口及行情订阅接受 App 显示的补零港股代码（`00700.HK` 按 `700.HK` 发送）。
+- OAuth 回调先校验 `state`，不带正确 `state` 的回调一律忽略，其他网页无法再中止进行中的授权。授权失败时，异常和回调页面都会显示服务端的 `error_description`（已做清洗）。
 
-### v0.15.0 迁移说明
+### v0.16.0 迁移说明
 
-- OAuth 失败（包括 API 请求无法取得令牌）改为捕获 `OAuthError`，通过 `.code` 判断原因，不再匹配错误文本或依赖 `LongBridgeError(401, ...)`。
-- 完整解除授权需先 `revoke!` 再 `clear!`；缓存删除失败时，`clear!` 会保留内存令牌。
-- 已有令牌缓存及路径保持兼容；历史 API 和返回类型变更见 [NEWS.md](NEWS.md)。
+- `history_orders` 每页发一次请求：时间窗口越宽耗时越长，也占用更多限流额度；在意时请缩小 `start_at` / `end_at`。
+- 授权流程不再抛出 `OAuthErrorCode.CsrfTokenMismatch`（8）：`state` 错误或缺失的重定向会被忽略，始终没有合法重定向时，5 分钟后以 `AuthorizationTimeout`（6）结束。
+- 行情 `subscribe` 返回并记录规范代码（订阅 `00700.HK` 得到 `700.HK`）。历史 API 和返回类型变更见 [NEWS.md](NEWS.md)。
 
 参考文档：
 
@@ -84,6 +84,13 @@ clear!(oauth)   # 先删除缓存文件，再清空内存中的令牌。
 `~/.longbridge/tokens/<client_id>`。已有 Context 持有同一个 OAuth 句柄；
 需要停止其后台任务和 WebSocket 连接时，调用 `close(ctx)`。
 
+本地回调服务只处理带有本次授权 `state` 的重定向。其他请求（包括报告错误的
+重定向）只会得到错误页面并被忽略，流程继续等待，最长 5 分钟。服务端报告错误时，
+异常和回调页面都会带上 `error_description`，例如 client ID 填错或仍是占位符时的
+`OAuth authorization failed: internal_server_error: validate client err:oauth client not found`。
+这段文本中的控制字符和不可见字符会被替换为空格，每个字段最多保留 512 个字符，
+页面显示时做 HTML 转义。
+
 OAuth 失败（包括 API 请求无法取得令牌）现在抛出 `OAuthError`，替代原来的
 `LongBridgeError(401, ...)` 或底层 HTTP 异常。使用 `.code` 和 `OAuthErrorCode`
 判断原因，无需解析错误文本；`.cause` 保留底层网络或文件操作异常。例如：
@@ -112,7 +119,9 @@ end
 | 13 / 14 / 15 / 16 | `TokenFileRead` / `TokenFileParse` / `TokenFileWrite` / `TokenFileDelete` |
 | 17 / 18 | `CreateDirFailed` / `SerializeToken` |
 
-错误码与上游 v5.4.0 一致，例如 `err.code == Int(OAuthErrorCode.RevokeFailed)`。
+错误码与上游 v5.5.0 一致，例如 `err.code == Int(OAuthErrorCode.RevokeFailed)`。
+`CsrfTokenMismatch`（8）仅为兼容而保留，不再抛出：`state` 不匹配的回调会被忽略，
+始终没有合法重定向时流程以 `AuthorizationTimeout`（6）结束。
 读取缓存失败仍会记录日志并忽略，以便 `build` 重新发起授权。
 
 #### 2. API Key（传统方式）
@@ -146,6 +155,15 @@ cfg = Config.from_toml()
 `enable_papertrading!(cfg)`。`us_company_overview`、`us_crypto_overview`、
 `us_query_orders`、`us_asset_overview` 等美区专属接口会拒绝非美区凭证，
 并返回明确错误。
+
+### TLS 证书
+
+SDK 不内置证书根。REST、OAuth 和 WebSocket 连接都按 `NetworkOptions.ca_roots_path()`
+校验：Linux / BSD 上是操作系统的证书库，macOS / Windows 上是 Julia 自带的根证书
+（不读取系统钥匙串 / 证书存储）。处于做 TLS 解密的公司代理之后时：Linux 上把代理的
+根 CA 装进系统证书库即可；macOS / Windows 上需在启动 Julia 前把 `SSL_CERT_FILE`
+（或 `JULIA_SSL_CA_ROOTS_PATH`）指向包含该根 CA 的 PEM 文件。该变量是替换根证书集合，
+而不是追加。
 
 ### 行情
 
@@ -242,12 +260,17 @@ resp = account_balance(ctx)
 
 # 获取持仓（可按 symbol 过滤）
 resp = stock_positions(ctx)
-resp = stock_positions(ctx; symbol = "700.HK")
+resp = stock_positions(ctx; symbol = "700.HK")  # 写成 "00700.HK" 也可以
+
+# 获取风险测评（适当性问卷）结果
+assessment = risk_assessment(ctx)
+assessment.risk                              # 例如 "A5"
+get(assessment.approvals, "risk_audit", "")  # 例如 "pass"；值是字符串
 
 # 获取今日订单
 resp = today_orders(ctx)
 
-# 获取历史订单（日期通过关键字参数传入）
+# 获取历史订单（日期通过关键字参数传入；自动取回全部分页）
 resp = history_orders(ctx; start_at = Date(2024, 1, 1), end_at = Date(2024, 2, 1))
 
 # 获取今日成交
@@ -283,6 +306,15 @@ resp = cancel_order(ctx, "709043056541253632")
 # 断开连接
 disconnect!(ctx)
 ```
+
+交易 / 资产接口接受 App 显示的补零港股代码：`00700.HK` 按 `700.HK` 发送，其他市场
+（包括 `000001.SZ`）原样发送。`history_orders` 按接口每页 1000 条的上限逐页请求，
+直到服务端表示没有更多数据，每页一次请求；不传日期时服务端默认取最近 90 天。
+
+`RiskAssessment` 逐字段对应服务端响应，不做任何解释：风险等级的刻度和专业投资者
+代码 `pi` 没有文档，`pi_end_at` 和 `deadlines` 是单位未说明的原始整数，`approvals`
+的值是字符串（`"true"` / `"false"`，不是布尔值）。遇到意外的编码时解码为 `0`、`""`
+或空集合，而不是让调用失败。
 
 ### 美区资产与区域限制
 
@@ -485,7 +517,7 @@ Quote.unsubscribe(ctx, ["GOOGL.US"], [SubType.QUOTE, SubType.DEPTH])
 - `stock_positions(ctx; symbol)`: 获取持仓（仅 AP；symbol 可选过滤）
 - `fund_positions(ctx)`: 获取基金持仓（仅 AP）
 - `today_orders(ctx; symbol, status, side)`: 获取今日订单
-- `history_orders(ctx; symbol, status, side, start_at, end_at)`: 获取历史订单
+- `history_orders(ctx; symbol, status, side, start_at, end_at)`: 获取历史订单（自动翻页，返回 `DataFrame`）
 - `today_executions(ctx; symbol)`: 获取今日成交
 - `history_executions(ctx; symbol, start_at, end_at)`: 获取全部历史成交（自动翻页，返回 `Vector{Execution}`）
 - `all_executions(ctx; symbol, order_id, start_at, end_at, page)`: 获取所有成交（仅 AP；`AllExecutionsResponse`）
@@ -497,6 +529,7 @@ Quote.unsubscribe(ctx, ["GOOGL.US"], [SubType.QUOTE, SubType.DEPTH])
 - `estimate_max_purchase_quantity(ctx, ::EstimateMaxPurchaseQuantityOptions)`: 预估最大购买数量
 - `cash_flow(ctx; start_at, end_at)`: 获取资金流水（仅 AP）
 - `margin_ratio(ctx, symbol)`: 获取保证金比例（仅 AP）
+- `risk_assessment(ctx)`: 获取会员的风险测评结果（`RiskAssessment`）
 - `set_on_order_changed(ctx, callback)`: 设置订单状态变化推送的回调函数
 - `Trade.subscribe(ctx, topics::Vector{TopicType.T})`: 订阅交易推送（如 `[TopicType.Private]`）
 - `Trade.unsubscribe(ctx, topics::Vector{TopicType.T})`: 取消订阅交易推送

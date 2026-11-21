@@ -55,7 +55,7 @@ display(institution_rating(fc, "AAPL.US"))
 # 评级历史明细（按周快照 + 目标价时间序列）
 display(institution_rating_detail(fc, "AAPL.US"))
 
-# P/E、P/B、P/S、股息率快照（含历史 high/low/median）
+# P/E、P/B、P/S、股息率快照；high / low 是合理估值区间边界，历史数据可超出该区间。
 display(valuation(fc, "TSLA.US"))
 
 # 估值历史时间序列（PE/PB/PS/股息率）

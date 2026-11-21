@@ -6,20 +6,20 @@ This is an unofficial SDK, currently for personal use only. Some functions in th
 ## Release Notes
 See [NEWS.md](NEWS.md) for detailed release notes.
 
-Latest release: **v0.15.0** — sync with upstream openapi v5.4.0: OAuth revocation, local cleanup, PKCE and typed errors.
+Latest release: **v0.16.0** — sync with upstream openapi v5.5.0: risk assessment, complete order history, zero-padded HK symbols and a hardened OAuth callback.
 
-### v0.15.0 highlights
+### v0.16.0 highlights
 
-- Adds `revoke!(oauth)` for server revocation and `clear!(oauth)` for local cleanup, serialized with token refresh.
-- Browser authorization uses PKCE (S256), supporting public clients.
-- OAuth failures expose stable error codes and preserve server rejection details and transport causes.
-- Refresh/revoke requests have a 30-second deadline; code exchange has a 35-second deadline.
+- Adds `risk_assessment(ctx)`: the member's risk level, score, professional-investor status and approval states, decoded leniently into `RiskAssessment`.
+- `history_orders` returns every page instead of silently stopping at the first 1000 orders.
+- Trade and asset calls, and quote subscriptions, accept the zero-padded HK symbols the apps display (`00700.HK` is sent as `700.HK`).
+- The OAuth callback verifies `state` before anything else and ignores callbacks that do not carry it, so another web page can no longer end a pending authorization. Authorization errors show the server's `error_description`, sanitized, in the exception and on the callback page.
 
-### v0.15.0 migration notes
+### v0.16.0 migration notes
 
-- Catch `OAuthError` for OAuth failures, including failures obtaining a token for API requests; inspect `.code` instead of matching messages or expecting `LongBridgeError(401, ...)`.
-- Call `revoke!` then `clear!` to disconnect completely. `clear!` preserves the in-memory token if cache deletion fails.
-- Existing cached tokens and their paths remain compatible. Historical API and response-type changes are in [NEWS.md](NEWS.md).
+- `history_orders` issues one request per page, so a wide window is slower and uses more of the rate limit; narrow `start_at` / `end_at` if that matters.
+- The authorization flow no longer raises `OAuthErrorCode.CsrfTokenMismatch` (8): a redirect with a wrong or missing `state` is ignored, and without a valid redirect the flow ends with `AuthorizationTimeout` (6) after 5 minutes.
+- Quote `subscribe` returns and tracks canonical symbols (`700.HK` for `00700.HK`). Historical API and response-type changes are in [NEWS.md](NEWS.md).
 
 References:
 
@@ -86,6 +86,16 @@ remains `$LONGBRIDGE_TOKEN_DIR/<client_id>` when set, otherwise
 `~/.longbridge/tokens/<client_id>`. Existing Contexts retain the same OAuth handle;
 use `close(ctx)` to stop their background tasks and WebSocket connections.
 
+The local callback server only acts on the redirect that carries the pending
+authorization's `state`. Any other request to it, including an error redirect, is
+answered with an error page and ignored, and the flow keeps waiting, up to 5 minutes.
+When the server reports an error, the exception and the callback page include its
+`error_description`, for example
+`OAuth authorization failed: internal_server_error: validate client err:oauth client not found`
+for an unknown or placeholder client ID. In that text, control and invisible
+characters are replaced with spaces, each field is capped at 512 characters, and the
+page HTML-escapes it.
+
 OAuth failures, including failure to obtain a token for an API request, now throw
 `OAuthError` instead of `LongBridgeError(401, ...)` or a raw HTTP exception. Use
 `err.code` and `OAuthErrorCode` instead of parsing messages; `err.cause` retains
@@ -115,9 +125,12 @@ end
 | 13 / 14 / 15 / 16 | `TokenFileRead` / `TokenFileParse` / `TokenFileWrite` / `TokenFileDelete` |
 | 17 / 18 | `CreateDirFailed` / `SerializeToken` |
 
-The codes match upstream v5.4.0. For example, compare
-`err.code == Int(OAuthErrorCode.RevokeFailed)`. Cached-token load failures are still
-logged and ignored so that `build` can start a new authorization flow.
+The codes match upstream v5.5.0. For example, compare
+`err.code == Int(OAuthErrorCode.RevokeFailed)`. `CsrfTokenMismatch` (8) is kept for
+compatibility but no longer raised: a callback with a mismatched `state` is ignored,
+so the flow ends with `AuthorizationTimeout` (6) if no valid redirect follows.
+Cached-token load failures are still logged and ignored so that `build` can start a
+new authorization flow.
 
 #### 2. API Key (Legacy)
 
@@ -150,6 +163,16 @@ requests to a paper-trading account, set `enable_papertrading = true` in TOML or
 call `enable_papertrading!(cfg)` before creating a context. US-only endpoints,
 such as `us_company_overview`, `us_crypto_overview`, `us_query_orders`, and
 `us_asset_overview`, reject non-US credentials with a clear error.
+
+### TLS Certificates
+
+The SDK pins no certificate roots. REST, OAuth and WebSocket connections are verified
+against `NetworkOptions.ca_roots_path()`: the operating system's certificate bundle on
+Linux and BSD, and the roots shipped with Julia on macOS and Windows, where the system
+keychain / certificate store is not read. Behind a TLS-inspecting corporate proxy,
+install the proxy's root CA in the OS store on Linux; on macOS and Windows point
+`SSL_CERT_FILE` (or `JULIA_SSL_CA_ROOTS_PATH`) at a PEM bundle that contains it before
+starting Julia. That variable replaces the root set rather than adding to it.
 
 ### Quotes
 
@@ -249,12 +272,17 @@ resp = account_balance(ctx)
 
 # Get stock positions (optionally filter by symbol)
 resp = stock_positions(ctx)
-resp = stock_positions(ctx; symbol = "700.HK")
+resp = stock_positions(ctx; symbol = "700.HK")  # "00700.HK" works too
+
+# Get the risk assessment (suitability questionnaire) result
+assessment = risk_assessment(ctx)
+assessment.risk                              # e.g. "A5"
+get(assessment.approvals, "risk_audit", "")  # e.g. "pass"; values are strings
 
 # Get today's orders
 resp = today_orders(ctx)
 
-# Get historical orders (date range via keyword args)
+# Get historical orders (date range via keyword args; every page is fetched)
 resp = history_orders(ctx; start_at = Date(2024, 1, 1), end_at = Date(2024, 2, 1))
 
 # Get today's executions
@@ -290,6 +318,17 @@ resp = cancel_order(ctx, "709043056541253632")
 # Disconnect
 disconnect!(ctx)
 ```
+
+Trade and asset calls accept the zero-padded HK symbols the Longbridge apps display:
+`00700.HK` is sent as `700.HK`, while other markets (`000001.SZ` included) are sent
+unchanged. `history_orders` walks the endpoint's 1000-record pages until the server
+reports no more, one request per page; with no dates the server uses a 90-day window.
+
+`RiskAssessment` mirrors the server response without interpreting it: the risk scale
+and the professional-investor code `pi` are undocumented, `pi_end_at` and `deadlines`
+are raw integers of an undocumented unit, and `approvals` values are strings
+(`"true"` / `"false"`, not booleans). Unexpected encodings decode to `0`, `""` or an
+empty collection instead of failing the call.
 
 ### US Assets and Region Restrictions
 
@@ -496,7 +535,7 @@ Quote.unsubscribe(ctx, ["GOOGL.US"], [SubType.QUOTE, SubType.DEPTH])
 - `stock_positions(ctx; symbol)`: Get stock positions (AP only; optional symbol filter)
 - `fund_positions(ctx)`: Get fund positions (AP only)
 - `today_orders(ctx; symbol, status, side)`: Get today's orders
-- `history_orders(ctx; symbol, status, side, start_at, end_at)`: Get historical orders
+- `history_orders(ctx; symbol, status, side, start_at, end_at)`: Get historical orders (auto-paged, returns a `DataFrame`)
 - `today_executions(ctx; symbol)`: Get today's executions
 - `history_executions(ctx; symbol, start_at, end_at)`: Get all historical executions (auto-paged, returns `Vector{Execution}`)
 - `all_executions(ctx; symbol, order_id, start_at, end_at, page)`: Get all executions (AP only; `AllExecutionsResponse`)
@@ -508,6 +547,7 @@ Quote.unsubscribe(ctx, ["GOOGL.US"], [SubType.QUOTE, SubType.DEPTH])
 - `estimate_max_purchase_quantity(ctx, ::EstimateMaxPurchaseQuantityOptions)`: Estimate max purchase quantity
 - `cash_flow(ctx; start_at, end_at)`: Get cash flow records (AP only)
 - `margin_ratio(ctx, symbol)`: Get margin ratio for a security (AP only)
+- `risk_assessment(ctx)`: Get the member's risk assessment result (`RiskAssessment`)
 - `set_on_order_changed(ctx, callback)`: Set the callback function for order status change pushes
 - `Trade.subscribe(ctx, topics::Vector{TopicType.T})`: Subscribe to trade pushes (e.g. `[TopicType.Private]`)
 - `Trade.unsubscribe(ctx, topics::Vector{TopicType.T})`: Unsubscribe from trade pushes
