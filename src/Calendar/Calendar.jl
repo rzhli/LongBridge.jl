@@ -26,14 +26,15 @@ end
 
 # 参数
 - `category`: 事件类型，见 [`CalendarCategory`](@ref)
-- `start`, `end_`: 起止日期（含）
+- `start`, `end_`: 起止日期（含）；服务端可能返回晚于 `end_` 的事件，必要时请在客户端过滤
 - `market`: 可选，按市场过滤（如 `"HK"`、`"US"`、`"CN"`）
-- `count`: 每页最大事件数；省略时使用服务端默认值（可能仅返回 10 条）
-- `offset`: 跳过的事件数
+- `count`: 每个日期最多返回的事件数；省略时使用服务端默认值
+- `offset`: 在同一日期内跳过的事件数
 - `next`: 分页方向，`CalendarPageDirection.Later` / `Earlier`
 
-返回的 `CalendarEventsResponse.next_date` 是下一页游标；非空时可将
-`Date(page.next_date)` 作为 `start`，并保持同一个 `end_`；游标为空时结束。
+每个日期组的 `count` 是该日总数。若收到的事件数少于该值，将 `start` 和 `end_`
+设为该日期，并将 `offset` 设为已收到的事件数以补取。`next_date` 会越过被截断的日期，
+指向下一日期组，不能用来补取同一天的剩余事件。
 
 # 端点
 `GET /v1/quote/finance_calendar`

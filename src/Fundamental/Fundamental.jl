@@ -559,7 +559,7 @@ end
 """
     business_segments(ctx, symbol) -> BusinessSegments
 
-最新一期业务分部收入构成。
+最新一期业务及地区分部收入构成；`report_txt` 是发行人财年标签，`fp_start` / `fp_end` 是报告期间。
 
 端点：`GET /v1/quote/fundamentals/business-segments`
 """

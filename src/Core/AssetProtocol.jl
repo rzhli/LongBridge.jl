@@ -1,6 +1,8 @@
 module AssetProtocol
 
 using EnumX, JSON
+using Dates
+using DecFP: Dec128
 using ..Utils: JSONObject
 import ..Utils: construct
 
@@ -43,5 +45,7 @@ end
 function construct(::Type{GetStatementResponse}, obj::JSONObject)
     GetStatementResponse(String(get(obj, :url, "")))
 end
+
+include("AccountRecords.jl")
 
 end # module AssetProtocol

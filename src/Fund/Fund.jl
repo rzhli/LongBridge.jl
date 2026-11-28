@@ -81,9 +81,14 @@ end
     funds(ctx::FundContext, options::GetFundsOptions = GetFundsOptions()) -> Vector{FundBrief}
 
 Endpoint: `POST /v1/fund/funds`.
+
+`options.filter` can be a Julia value or JSON text; invalid JSON text is rejected before the request.
 """
 function funds(ctx::FundContext, options::GetFundsOptions = GetFundsOptions())
     body = _options_dict(options)
+    if options.filter isa AbstractString
+        body["filter"] = JSON.parse(options.filter)
+    end
     resp = ApiResponse(Client.http_post(ctx.config, "/v1/fund/funds"; body))
     _check(resp)
     FundBrief[construct(FundBrief, x) for x in get(resp.data, :funds, [])]

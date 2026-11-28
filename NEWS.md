@@ -1,5 +1,30 @@
 # Release Notes
 
+## v0.17.0 (2026-11-28)
+
+Syncs `longbridge/openapi` v5.6.0 (`4380399bd`).
+
+### Account records
+
+- Adds nine read-only `AssetContext` methods: `bank_cards`, `edda_applications`, `stock_transfers_in`, `stock_transfers_out`, `reward_records`, `coupons`, `coupon_orders`, `deposits` and `withdrawals`. US credentials are rejected locally with `LongBridgeError` code 403 before the account request. All except `coupon_orders` use the channel inferred from the session token, if it can be decoded. The existing statement methods are unchanged.
+- eDDA accepts list and legacy single-object replies. `edda_applications` takes the numeric `BankCard.id`; `coupon_orders` takes the 32-character hex `Coupon.card_id`. Transfer direction determines which state enum its filter accepts. Rewards flatten the cash, card or prize detail and expose its kind; rewards have no server-side date filter.
+- Coupons expose typed terms, expiry and trading sessions. `no_expiry` distinguishes a far-future marker from a missing date. `top_list` and `bottom_list` can repeat across pages. `fund_interest` terms are not modelled upstream or here.
+- Deposits expose `voucher_count`, not the receipts, and omit the gateway's unreliable `total`. Deposits and withdrawals always send a size: 20 by default (including nonpositive inputs), capped at 20 and 50 respectively. `has_more` means a full page came back, not that another page is guaranteed to contain records.
+- Account timestamps use UTC `DateTime`, accepting seconds, milliseconds or RFC 3339 strings. Placeholder dates before 2000 or in/after 2100 decode as `nothing`. Optional amounts use `Dec128`; unknown enum codes retain their raw value in the companion `*_raw` field. `CouponStockFragment.amounts` is an unordered Julia `Dict`.
+
+### Other changes
+
+- `CashInfo.redemption_cash` exposes redeemable cash per currency as `Float64`, defaulting to `0.0` for a missing, null or empty value. The old positional constructor still works.
+- `BusinessSegments` adds `report_txt` (issuer-specific fiscal period label), `fp_start`, `fp_end`, `yoy` and `regionals`. Each `BusinessSegmentItem` adds `value`, `id` and `yoy`. Old positional constructors are retained and new fields default to empty values. `rpt_date` is not exposed because the gateway does not reliably agree with the history endpoint.
+- `grid_submit`, `grid_list`, `grid_symbol_info` and `submit_multileg` trim zero padding from HK symbols on the wire, leaving caller-supplied options and other markets unchanged.
+- `finance_calendar` documents per-date truncation and single-day `offset` pagination. `next_date` advances to another date and `end_` is not a hard cutoff.
+- `funds` now interprets a string `GetFundsOptions.filter` as JSON text rather than sending a JSON-encoded string. Julia dictionaries and other already-structured filters are unchanged.
+
+### Validation
+
+- The full offline and loopback suite passes 4,290 assertions on Julia 1.13.4 with the dependency versions recorded in `Manifest.toml`. The checks use fixture credentials and do not contact live accounts.
+- The bilingual READMEs cover the new account-record APIs and calendar pagination. The gitignored local `quote_test.jl` and `trade_test.jl` demonstrations are updated and verified with simulated responses, but are not part of the release.
+
 ## v0.16.0 (2026-11-21)
 
 Syncs `longbridge/openapi` v5.5.0 (`4fddc667`), including #625–#628.

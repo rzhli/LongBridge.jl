@@ -746,7 +746,7 @@ function submit_multileg(ctx::TradeContext, options::SubmitMultiLegOrderOptions)
         "strategy" => multileg_strategy_str(options.strategy),
         "legs" => [
             Dict{String,Any}(
-                "symbol" => leg.symbol,
+                "symbol" => normalize_symbol(leg.symbol),
                 "ratio_quantity" => string(leg.ratio_quantity),
             ) for leg in options.legs
         ],

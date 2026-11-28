@@ -231,9 +231,9 @@ function _http_request(
     params::Dict{String,Any} = Dict{String,Any}(),
     body::Union{Dict,Nothing} = nothing,
     dc_region::Union{Symbol,Nothing} = nothing,
+    query_for_token::Union{Function,Nothing} = nothing,
 )
     try
-        query_string = _build_query_string(params)
         body_str = isnothing(body) ? nothing : JSON.json(body)
 
         # HTTP.jl 的 header 规范形式是 Vector{Pair{String,String}}，直接构造可
@@ -244,16 +244,21 @@ function _http_request(
             token = oauth_access_token(config.oauth)
             push!(headers, "X-Api-Key" => config.app_key)
             push!(headers, "Authorization" => "Bearer $token")
-            push!(headers, "Content-Type" => "application/json; charset=utf-8")
-            current_region = startswith(token, "us_") ? :us : :ap
+            current_region = Config._credential_is_us(token) ? :us : :ap
         else
             # API Key mode: HMAC-SHA256 signature
+            token = config.access_token
             timestamp = string(floor(Int, time() * 1000))
             push!(headers, "X-Api-Key" => config.app_key)
-            push!(headers, "Authorization" => config.access_token)
+            push!(headers, "Authorization" => token)
             push!(headers, "X-Timestamp" => timestamp)
-            push!(headers, "Content-Type" => "application/json; charset=utf-8")
             current_region = Config.dc_region(config)
+        end
+        _check_dc_region(path, current_region, dc_region)
+        effective_params = isnothing(query_for_token) ? params : query_for_token(params, token)
+        query_string = _build_query_string(effective_params)
+        push!(headers, "Content-Type" => "application/json; charset=utf-8")
+        if config.auth_mode != :oauth
             signature = sign(
                 method,
                 path,
@@ -265,7 +270,6 @@ function _http_request(
             isnothing(signature) || push!(headers, "X-Api-Signature" => signature)
         end
 
-        _check_dc_region(path, current_region, dc_region)
         push!(headers, DC_REGION_HEADER => String(current_region))
         config.enable_papertrading && push!(headers, PAPERTRADING_HEADER => "true")
         base_url = _regional_http_url(config, current_region)
@@ -296,7 +300,8 @@ http_get(
     path::String;
     params::Dict{String,Any} = Dict{String,Any}(),
     dc_region::Union{Symbol,Nothing} = nothing,
-) = _http_request(config, "GET", path; params, dc_region)
+    query_for_token::Union{Function,Nothing} = nothing,
+) = _http_request(config, "GET", path; params, dc_region, query_for_token)
 
 http_post(
     config::Config.Settings,

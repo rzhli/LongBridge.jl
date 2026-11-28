@@ -6,7 +6,7 @@ using ..Config
 using ..Client
 using ..Errors
 using ..Errors: ApiResponse
-using ..Utils: construct
+using ..Utils: construct, normalize_symbol
 using ..GridProtocol
 
 export GridContext,
@@ -46,7 +46,7 @@ end
 """
 function grid_submit(ctx::GridContext, options::SubmitGridOrderOptions)
     body = Dict{String,Any}(
-        "symbol" => options.symbol,
+        "symbol" => normalize_symbol(options.symbol),
         "settlement_currency" => options.settlement_currency,
         "grid_trading_rule" => grid_rule_dict(options.grid_trading_rule),
     )
@@ -81,7 +81,7 @@ function grid_list(ctx::GridContext, options::GetGridOrdersOptions = GetGridOrde
     _put!(params, "limit", options.limit)
     _put!(params, "market", options.market)
     _put!(params, "status", options.status)
-    _put!(params, "symbol", options.symbol)
+    isnothing(options.symbol) || (params["symbol"] = normalize_symbol(options.symbol))
     _put!(params, "sort_by", options.sort_by)
     _put!(params, "sort_order", options.sort_order)
     resp = ApiResponse(Client.http_get(ctx.config, "/v1/gridtrading/list"; params))
@@ -163,7 +163,7 @@ grid_restart(ctx::GridContext, order_id::AbstractString) =
 端点：`GET /v1/orders/info`
 """
 function grid_symbol_info(ctx::GridContext, symbol::AbstractString)
-    params = Dict{String,Any}("symbol" => String(symbol))
+    params = Dict{String,Any}("symbol" => normalize_symbol(symbol))
     resp = ApiResponse(Client.http_get(ctx.config, "/v1/orders/info"; params))
     _check(resp)
     construct(GridSymbolInfo, resp.data)

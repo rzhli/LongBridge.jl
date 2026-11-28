@@ -1137,7 +1137,7 @@ struct SubmitOrderResponse
 end
 
 """
-Cash info
+Cash info, including redeemable cash (`redemption_cash`) in this currency.
 """
 struct CashInfo
     withdraw_cash::Float64
@@ -1145,7 +1145,11 @@ struct CashInfo
     frozen_cash::Float64
     settling_cash::Float64
     currency::Currency.T
+    redemption_cash::Float64
 end
+
+CashInfo(withdraw_cash, available_cash, frozen_cash, settling_cash, currency) =
+    CashInfo(withdraw_cash, available_cash, frozen_cash, settling_cash, currency, 0.0)
 
 function construct(::Type{CashInfo}, obj::JSONObject)
     CashInfo(
@@ -1154,6 +1158,7 @@ function construct(::Type{CashInfo}, obj::JSONObject)
         safeparse(Float64, obj.frozen_cash),
         safeparse(Float64, obj.settling_cash),
         safeparse(Currency.T, obj.currency),
+        safeparse(Float64, get(obj, :redemption_cash, nothing)),
     )
 end
 
@@ -1162,7 +1167,8 @@ function Base.show(io::IO, info::CashInfo)
     println(io, "      Available: ", info.available_cash)
     println(io, "      Withdrawable: ", info.withdraw_cash)
     println(io, "      Frozen: ", info.frozen_cash)
-    print(io, "      Settling: ", info.settling_cash)
+    println(io, "      Settling: ", info.settling_cash)
+    print(io, "      Redeemable: ", info.redemption_cash)
 end
 
 """

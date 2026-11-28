@@ -69,6 +69,8 @@ include("test_v5_4_0_sync.jl")
 # symbols and hardened OAuth callbacks.
 include("test_v5_5_0_sync.jl")
 
+include("test_v5_6_0_sync.jl")
+
 # JSON3.jl -> JSON.jl 1.0 迁移：解析/构造行为回归
 include("test_json_migration.jl")
 

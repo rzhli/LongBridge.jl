@@ -1385,30 +1385,49 @@ end
 
 # ── business_segments ──────────────────────────────────────────────
 
+"""Business or regional segment: `value` in the reporting currency, `id` for alignment across periods, and server-formatted `yoy`."""
 struct BusinessSegmentItem
     name::String
     percent::String
+    value::String
+    id::String
+    yoy::String
 end
-construct(::Type{BusinessSegmentItem}, obj::JSONObject) =
-    BusinessSegmentItem(String(get(obj, :name, "")), String(get(obj, :percent, "")))
+BusinessSegmentItem(name, percent) = BusinessSegmentItem(name, percent, "", "", "")
 
+_segment_text(obj, key) = String(something(get(obj, key, nothing), ""))
+
+construct(::Type{BusinessSegmentItem}, obj::JSONObject) =
+    BusinessSegmentItem(
+        _segment_text(obj, :name), _segment_text(obj, :percent), _segment_text(obj, :value),
+        _segment_text(obj, :id), _segment_text(obj, :yoy),
+    )
+
+"""Latest revenue breakdown. `report_txt` follows the issuer's fiscal calendar, not necessarily the year in `fp_end`."""
 struct BusinessSegments
     date::String
     total::String
     currency::String
     business::Vector{BusinessSegmentItem}
+    report_txt::String
+    fp_start::String
+    fp_end::String
+    yoy::String
+    regionals::Vector{BusinessSegmentItem}
 end
+BusinessSegments(date, total, currency, business) =
+    BusinessSegments(date, total, currency, business, "", "", "", "", BusinessSegmentItem[])
+
+_segment_items(obj, key) = BusinessSegmentItem[
+    construct(BusinessSegmentItem, item) for item in something(get(obj, key, nothing), ())
+]
+
 function construct(::Type{BusinessSegments}, obj::JSONObject)
-    items = if haskey(obj, :business) && !isnothing(obj.business)
-        [construct(BusinessSegmentItem, x) for x in obj.business]
-    else
-        BusinessSegmentItem[]
-    end
     BusinessSegments(
-        String(get(obj, :date, "")),
-        String(get(obj, :total, "")),
-        String(get(obj, :currency, "")),
-        items,
+        _segment_text(obj, :date), _segment_text(obj, :total), _segment_text(obj, :currency),
+        _segment_items(obj, :business), _segment_text(obj, :report_txt),
+        _segment_text(obj, :fp_start), _segment_text(obj, :fp_end), _segment_text(obj, :yoy),
+        _segment_items(obj, :regionals),
     )
 end
 

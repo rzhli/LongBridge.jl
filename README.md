@@ -6,20 +6,14 @@ This is an unofficial SDK, currently for personal use only. Some functions in th
 ## Release Notes
 See [NEWS.md](NEWS.md) for detailed release notes.
 
-Latest release: **v0.16.0** — sync with upstream openapi v5.5.0: risk assessment, complete order history, zero-padded HK symbols and a hardened OAuth callback.
+Latest release: **v0.17.0** — sync with upstream openapi v5.6.0.
 
-### v0.16.0 highlights
+### v0.17.0 highlights
 
-- Adds `risk_assessment(ctx)`: the member's risk level, score, professional-investor status and approval states, decoded leniently into `RiskAssessment`.
-- `history_orders` returns every page instead of silently stopping at the first 1000 orders.
-- Trade and asset calls, and quote subscriptions, accept the zero-padded HK symbols the apps display (`00700.HK` is sent as `700.HK`).
-- The OAuth callback verifies `state` before anything else and ignores callbacks that do not carry it, so another web page can no longer end a pending authorization. Authorization errors show the server's `error_description`, sanitized, in the exception and on the callback page.
-
-### v0.16.0 migration notes
-
-- `history_orders` issues one request per page, so a wide window is slower and uses more of the rate limit; narrow `start_at` / `end_at` if that matters.
-- The authorization flow no longer raises `OAuthErrorCode.CsrfTokenMismatch` (8): a redirect with a wrong or missing `state` is ignored, and without a valid redirect the flow ends with `AuthorizationTimeout` (6) after 5 minutes.
-- Quote `subscribe` returns and tracks canonical symbols (`700.HK` for `00700.HK`). Historical API and response-type changes are in [NEWS.md](NEWS.md).
+- Adds nine read-only `AssetContext` methods for AP accounts: bank cards, eDDA, stock transfers, rewards, coupons, deposits and withdrawals.
+- `CashInfo.redemption_cash` exposes redeemable cash. `business_segments` includes regional revenue, fiscal-period fields and segment values, IDs and year-on-year changes.
+- Grid and multi-leg order requests send zero-padded HK symbols in canonical form (`00700.HK` → `700.HK`). Other markets are unchanged.
+- `finance_calendar` documents how to recover truncated date groups. `funds` accepts Julia values or raw JSON for `filter` and rejects invalid JSON before sending a request.
 
 References:
 
@@ -585,8 +579,8 @@ These methods require US credentials. See [US Assets and Region Restrictions](#u
 - `constituent(ctx, symbol)`: Index constituents (e.g. `"HSI.HK"`)
 
 ### Calendar (`CalendarContext`)
-- `finance_calendar(ctx, category, start, end_; market, count, offset, next)`: Financial calendar events; `count` sets the page size, `offset` skips events, and `next` is `CalendarPageDirection.Later` / `Earlier`
-  - `CalendarEventsResponse.next_date`: pass `Date(page.next_date)` as the next `start` with the same `end_`; stop when the cursor is empty
+- `finance_calendar(ctx, category, start, end_; market, count, offset, next)`: `count` limits events per date; `offset` skips events within a date. `next` is `CalendarPageDirection.Later` / `Earlier`.
+  - If `length(group.infos) < group.count`, fetch that date again with `start = end_ = Date(group.date)` and `offset` set to the number already received. `next_date` skips past truncated groups. Filter dates after `end_` locally if you need a hard cutoff.
   - `CalendarCategory`: `Report` / `Dividend` / `Split` / `Ipo` / `MacroData` / `Closed` / `Meeting` / `Merge`
 
 ### Mutual Funds (`FundContext`, new in v0.11.0)
@@ -672,10 +666,19 @@ TimeZones.jl and call `to_market_time(timestamp, "America/New_York")` for a
 market-local representation. `include_timestamp_unix=true` adds the original
 Unix-seconds value as `timestamp_unix` without changing the default columns.
 
-### Account Statements (`AssetContext`)
+### Account Records and Statements (`AssetContext`)
 - `AssetContext(config)`: Create context (HTTP-only, no disconnect needed)
 - `statements(ctx, type::StatementType.T; page, page_size)`: Paginated list of statement records (`type` = `Daily` / `Monthly`)
 - `statement_download_url(ctx, file_key)`: Resolve a statement record's download URL
+- `bank_cards(ctx)` / `edda_applications(ctx, card_id, currency)`: Linked cards and eDDA applications; use the numeric `BankCard.id`.
+- `stock_transfers_in(ctx, GetStockTransfersInOptions(...))` / `stock_transfers_out(ctx, GetStockTransfersOutOptions(...))`: Transfer applications with direction-specific state filters.
+- `reward_records(ctx, GetRewardRecordsOptions(...))`: Reward history. There is no date filter; page and filter locally.
+- `coupons(ctx, GetCouponsOptions(...))` / `coupon_orders(ctx, card_id, order_type)`: Unexpired coupons by default; use `expired=true` for expired coupons. For orders use the 32-character hex `Coupon.card_id` and `CouponOrderType.Locked` / `Settled`.
+- `deposits(ctx, GetDepositsOptions(...))` / `withdrawals(ctx, GetWithdrawalsOptions(...))`: Use `page` (starts at 1) and `size` (default 20, capped at 20 for deposits and 50 for withdrawals). `has_more` means the requested page was full; the next page can still be empty.
+
+The nine account-record methods are read-only and require AP credentials. Their
+date filters and returned `DateTime` values use UTC. Unknown server status codes
+decode as `Unknown`; raw numeric codes are available in companion `*_raw` fields.
 
 ### Stock Screener (`ScreenerContext`)
 - `ScreenerContext(config)`: Create context (HTTP-only, no disconnect needed)
@@ -687,7 +690,7 @@ Unix-seconds value as `timestamp_unix` without changing the default columns.
 - `screener_indicators(ctx)`: Available indicator definitions; `filter_` prefix stripped + `tech_values` rebuilt from `tech_indicators`
 
 ### Fundamental (`FundamentalContext`)
-- `business_segments(ctx, symbol)`: Latest business segment revenue breakdown
+- `business_segments(ctx, symbol)`: Latest business and regional revenue breakdown, with issuer fiscal period (`report_txt`, `fp_start`, `fp_end`) and server-formatted `yoy`
 - `business_segments_history(ctx, symbol; report, cate)`: Historical business + regional segment snapshots
 - `institution_rating_views(ctx, symbol)`: Historical analyst rating distribution time series
 - `industry_rank(ctx, market, indicator, sort_type, limit)`: Industry rank in a market

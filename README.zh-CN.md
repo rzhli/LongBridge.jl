@@ -6,20 +6,14 @@
 ## 更新日志
 详细更新说明请见 [NEWS.md](NEWS.md)。
 
-最新版本：**v0.16.0** —— 同步上游 openapi v5.5.0：风险测评、完整的历史订单、补零的港股代码，以及加固后的 OAuth 回调。
+最新版本：**v0.17.0** —— 同步上游 openapi v5.6.0。
 
-### v0.16.0 更新要点
+### v0.17.0 更新要点
 
-- 新增 `risk_assessment(ctx)`：返回会员的风险等级、得分、专业投资者状态和各项审批状态，宽松解码为 `RiskAssessment`。
-- `history_orders` 返回全部分页，不再悄悄停在前 1000 条。
-- 交易 / 资产接口及行情订阅接受 App 显示的补零港股代码（`00700.HK` 按 `700.HK` 发送）。
-- OAuth 回调先校验 `state`，不带正确 `state` 的回调一律忽略，其他网页无法再中止进行中的授权。授权失败时，异常和回调页面都会显示服务端的 `error_description`（已做清洗）。
-
-### v0.16.0 迁移说明
-
-- `history_orders` 每页发一次请求：时间窗口越宽耗时越长，也占用更多限流额度；在意时请缩小 `start_at` / `end_at`。
-- 授权流程不再抛出 `OAuthErrorCode.CsrfTokenMismatch`（8）：`state` 错误或缺失的重定向会被忽略，始终没有合法重定向时，5 分钟后以 `AuthorizationTimeout`（6）结束。
-- 行情 `subscribe` 返回并记录规范代码（订阅 `00700.HK` 得到 `700.HK`）。历史 API 和返回类型变更见 [NEWS.md](NEWS.md)。
+- `AssetContext` 新增 9 个 AP 账户只读接口，覆盖银行卡、eDDA、股票转仓、奖励、优惠券和出入金。
+- `CashInfo.redemption_cash` 返回可赎回现金；`business_segments` 补齐地区明细、财报期间及分部金额、ID 和同比。
+- 网格和多腿订单请求会规范化补零的港股代码（`00700.HK` 按 `700.HK` 发送），其他市场不变。
+- `finance_calendar` 文档说明如何补取同日剩余事件；`funds` 接受 Julia 值或 JSON 文本作为筛选条件，无效 JSON 会在发请求前报错。
 
 参考文档：
 
@@ -578,8 +572,8 @@ Quote.unsubscribe(ctx, ["GOOGL.US"], [SubType.QUOTE, SubType.DEPTH])
 
 ### 财务日历（CalendarContext）
 - `CalendarContext(config)`: 创建上下文
-- `finance_calendar(ctx, category, start, end_; market, count, offset, next)`: 财务日历事件；`count` 指定每页数量，`offset` 跳过事件，`next` 为 `CalendarPageDirection.Later` / `Earlier`
-  - `CalendarEventsResponse.next_date`: 下一页游标，非空时用 `Date(page.next_date)` 作为下一次请求的 `start`，保持同一个 `end_`；游标为空时结束
+- `finance_calendar(ctx, category, start, end_; market, count, offset, next)`: `count` 限制每个日期的返回条数，`offset` 跳过同日事件，`next` 为 `CalendarPageDirection.Later` / `Earlier`。
+  - 当 `length(group.infos) < group.count` 时，将起止日期都设为 `Date(group.date)`，`offset` 设为已收到的条数，补取同日事件。`next_date` 会跳过截断日期；如需严格遵守 `end_`，请在客户端过滤超出范围的日期。
   - `CalendarCategory`: `Report` / `Dividend` / `Split` / `Ipo` / `MacroData` / `Closed` / `Meeting` / `Merge`
 
 ### 基金业务（FundContext，v0.11.0 新增）
@@ -681,10 +675,18 @@ orders = fund_orders(fund_ctx, GetFundOrdersOptions(page=1, size=20))
 `to_market_time(timestamp, "America/New_York")` 转换为交易所本地时间。
 设置 `include_timestamp_unix=true` 会增加原始 Unix 秒数列 `timestamp_unix`，默认列结构不变。
 
-### 账户结算单（AssetContext）
+### 账户记录和结算单（AssetContext）
 - `AssetContext(config)`: 创建上下文（HTTP-only，无需 disconnect）
 - `statements(ctx, type::StatementType.T; page, page_size)`: 结算单分页列表（`type` 为 `Daily` / `Monthly`）
 - `statement_download_url(ctx, file_key)`: 用 `file_key` 换取结算单下载链接
+- `bank_cards(ctx)` / `edda_applications(ctx, card_id, currency)`：查询关联银行卡及 eDDA 申请；传入数字形式的 `BankCard.id`。
+- `stock_transfers_in(ctx, GetStockTransfersInOptions(...))` / `stock_transfers_out(ctx, GetStockTransfersOutOptions(...))`：查询转入、转出申请；两个列表使用不同的状态枚举。
+- `reward_records(ctx, GetRewardRecordsOptions(...))`：奖励记录；不支持日期筛选，可逐页获取后自行过滤。
+- `coupons(ctx, GetCouponsOptions(...))` / `coupon_orders(ctx, card_id, order_type)`：默认查询未过期优惠券；`expired=true` 查已过期。查询用券订单时，传入 32 位十六进制 `Coupon.card_id` 和 `CouponOrderType.Locked` / `Settled`。
+- `deposits(ctx, GetDepositsOptions(...))` / `withdrawals(ctx, GetWithdrawalsOptions(...))`：查询出入金记录。`page` 从 1 开始，`size` 默认 20，入金与出金上限分别为 20 和 50；`has_more` 表示本页已满，不保证下一页有记录。
+
+这 9 个账户记录接口均为只读，仅支持 AP 账户。日期筛选参数和返回的 `DateTime` 均按 UTC 解释。
+未识别的状态为 `Unknown`，原始数字代码可从对应的 `*_raw` 字段获取。
 
 ### 选股器（ScreenerContext）
 - `ScreenerContext(config)`: 创建上下文（HTTP-only，无需 disconnect）
@@ -696,7 +698,7 @@ orders = fund_orders(fund_ctx, GetFundOrdersOptions(page=1, size=20))
 - `screener_indicators(ctx)`: 可用指标元数据；`filter_` 前缀剥离 + 由 `tech_indicators` 重组 `tech_values`
 
 ### 基本面（FundamentalContext）
-- `business_segments(ctx, symbol)`: 最新业务分部收入构成
+- `business_segments(ctx, symbol)`: 最新业务及地区分部收入；含发行人的财报期间（`report_txt`、`fp_start`、`fp_end`）和服务端返回的同比 `yoy`
 - `business_segments_history(ctx, symbol; report, cate)`: 历史业务 + 地区分部
 - `institution_rating_views(ctx, symbol)`: 机构评级分布的历史时间序列
 - `industry_rank(ctx, market, indicator, sort_type, limit)`: 行业排名

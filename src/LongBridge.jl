@@ -237,7 +237,7 @@ export OrderType,
     OutsideRTH,
     TopicType
 
-export AttachedOrderDetail, RiskAssessment
+export AttachedOrderDetail, CashInfo, RiskAssessment
 
 # --- Trade (交易模块) ---
 # Context
@@ -675,10 +675,27 @@ export TopicAuthor,
     ListTopicRepliesOptions,
     CreateReplyOptions
 
-# --- Asset (账户结算单) ---
+# --- Asset (账户与结算单) ---
 export AssetContext, statements, statement_download_url
 export StatementType
 export StatementItem, GetStatementListResponse, GetStatementResponse
+export bank_cards, edda_applications, stock_transfers_in, stock_transfers_out,
+    reward_records, coupons, coupon_orders, deposits, withdrawals
+export BankCardStatus, BankCardWitnessState, BankCardBindState, AuthorizationStatus,
+    StockTransferInState, StockTransferOutState, TransferStockState, APP_STATE_NOTICED,
+    RewardType, RewardDetailKind, RewardStatus, RewardDeliverStatus, CouponStatus,
+    DepositState, WithdrawalState, CouponTargetType, IpoCouponTargetType,
+    CommissionUnlimitedType, QuoteInvestorType, CouponOrderType,
+    GetStockTransfersInOptions, GetStockTransfersOutOptions, GetRewardRecordsOptions,
+    GetCouponsOptions, GetDepositsOptions, GetWithdrawalsOptions,
+    BankCardAuthorization, BankCard, EddaApplication, TransferStock, StockTransferIn,
+    StockTransferInResponse, StockTransferOut, RewardRecord, RewardRecordsResponse,
+    CouponCommission, CouponAiBenefit, CouponCash, CouponCoffeeStore, CouponCoffee,
+    CouponCryptoCounter, CouponCryptoFallback, CouponCrypto, CouponFinanceInterest,
+    CouponFundDeduct, CouponQuote, CouponIpo, CouponIpoCommission, CouponIpoInterest,
+    CouponPlatformFeeDeduct, CouponStockCounter, CouponStockFallback, CouponStock,
+    CouponStockFragment, Coupon, CouponsResponse, CouponOrder, Deposit, DepositsResponse,
+    Withdrawal, WithdrawalsResponse
 
 # --- Screener (选股器) ---
 export ScreenerContext,
