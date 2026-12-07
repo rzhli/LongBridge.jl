@@ -117,10 +117,10 @@ Base.@kwdef struct GetStockTransfersOptions{State<:Union{StockTransferInState.T,
     size::Union{Int,Nothing} = nothing
 end
 
-"""Transfer-in filters: `market`, `state` (`StockTransferInState.T`), `start` / `end_` (UTC), `page`, `size`."""
+"""Transfer-in filters: `market`, `state` (`StockTransferInState.T`), `start` / `end_` (UTC), `page`, `size`. Unset or `Unknown` state lists all states."""
 const GetStockTransfersInOptions = GetStockTransfersOptions{StockTransferInState.T}
 
-"""Transfer-out filters: `market`, `state` (`StockTransferOutState.T`), `start` / `end_` (UTC), `page`, `size`."""
+"""Transfer-out filters: `market`, `state` (`StockTransferOutState.T`), `start` / `end_` (UTC), `page`, `size`. Unset or `Unknown` state lists all states."""
 const GetStockTransfersOutOptions = GetStockTransfersOptions{StockTransferOutState.T}
 
 Base.@kwdef struct GetRewardRecordsOptions
@@ -177,6 +177,7 @@ struct BankCardAuthorization <: _AccountRecord
     no_prior_deposit_reviewing::Bool
 end
 
+"""Linked bank card. `bind_fail_reason` is empty when no reason is reported."""
 struct BankCard <: _AccountRecord
     id::String
     bank_id::String
@@ -202,7 +203,10 @@ struct BankCard <: _AccountRecord
     withdraw_fee::String
     created_at::_AccountTime
     auth_list::Vector{BankCardAuthorization}
+    bind_fail_reason::String
 end
+
+BankCard(fields::Vararg{Any,24}) = BankCard(fields..., "")
 
 struct EddaApplication <: _AccountRecord
     id::String
@@ -234,6 +238,7 @@ struct TransferStock <: _AccountRecord
     position_side::String
 end
 
+"""Incoming transfer application. `agree_at`, `refuse_at` and `cancel_at` are UTC or `nothing`."""
 struct StockTransferIn <: _AccountRecord
     id::String
     order_id::String
@@ -255,7 +260,12 @@ struct StockTransferIn <: _AccountRecord
     remark::String
     reason::String
     stocks::Vector{TransferStock}
+    agree_at::_AccountTime
+    refuse_at::_AccountTime
+    cancel_at::_AccountTime
 end
+
+StockTransferIn(fields::Vararg{Any,20}) = StockTransferIn(fields..., nothing, nothing, nothing)
 
 struct StockTransferInResponse <: _AccountRecord
     records::Vector{StockTransferIn}

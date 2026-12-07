@@ -388,11 +388,13 @@ end
 """
     industry_valuation_dist(ctx, symbol) -> IndustryValuationDist
 
-本行业 PE/PB/PS 分位分布。
+本行业 PE/PB/PS 分位分布。上游正在下线此接口，已弃用；`industry_valuation` 的同业估值对比不受影响。
 
 端点：`GET /v1/quote/industry-valuation-distribution`
 """
 function industry_valuation_dist(ctx::FundamentalContext, symbol::AbstractString)
+    Base.depwarn("industry_valuation_dist is deprecated: the upstream endpoint is being retired. Industry peer comparisons via industry_valuation are unaffected.",
+        :industry_valuation_dist)
     params = Dict{String,Any}("counter_id" => symbol_to_counter_id(symbol))
     resp = ApiResponse(
         Client.http_get(ctx.config, "/v1/quote/industry-valuation-distribution"; params),

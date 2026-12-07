@@ -189,7 +189,7 @@ end
             StockTransferOutState.Processing
         check_request("/v1/account/stock-transfers/out", ["state" => "1"])
         stock_transfers_out(ctx, GetStockTransfersOutOptions(state = StockTransferOutState.Unknown))
-        check_request("/v1/account/stock-transfers/out", [])
+        check_request("/v1/account/stock-transfers/out", ["state" => "-1"])
         @test_throws MethodError stock_transfers_out(ctx, inbound_options)
 
         @test isempty(reward_records(ctx, GetRewardRecordsOptions(page = 2, page_size = 30, reward_type = RewardType.Cash)).list)

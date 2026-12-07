@@ -64,8 +64,8 @@ display(valuation_history(fc, "TSLA.US"))
 # 行业可比公司估值对比
 display(industry_valuation(fc, "TSLA.US"))
 
-# 行业估值分布（行业内分位数）
-display(industry_valuation_dist(fc, "TSLA.US"))
+# 行业估值分布（已弃用，上游正在下线；同业估值对比请使用上方 industry_valuation）
+# display(industry_valuation_dist(fc, "TSLA.US"))
 
 # 公司概况（董事长、网站、员工数、IPO 价等）
 display(company(fc, "AAPL.US"))

@@ -6,14 +6,14 @@ This is an unofficial SDK, currently for personal use only. Some functions in th
 ## Release Notes
 See [NEWS.md](NEWS.md) for detailed release notes.
 
-Latest release: **v0.17.0** — sync with upstream openapi v5.6.0.
+Current version: **v0.18.0** — sync with upstream openapi v5.7.0.
 
-### v0.17.0 highlights
+### v0.18.0 highlights
 
-- Adds nine read-only `AssetContext` methods for AP accounts: bank cards, eDDA, stock transfers, rewards, coupons, deposits and withdrawals.
-- `CashInfo.redemption_cash` exposes redeemable cash. `business_segments` includes regional revenue, fiscal-period fields and segment values, IDs and year-on-year changes.
-- Grid and multi-leg order requests send zero-padded HK symbols in canonical form (`00700.HK` → `700.HK`). Other markets are unchanged.
-- `finance_calendar` documents how to recover truncated date groups. `funds` accepts Julia values or raw JSON for `filter` and rejects invalid JSON before sending a request.
+- Adds bank-card binding failure reasons and incoming transfer decision times; omitting the transfer state now lists all states.
+- Longbridge Hong Kong accounts can no longer query `signals` or `signal`. The SDK returns local error `-403001`; `security_facts` is unaffected.
+- REST rejects invalid request paths, and OAuth sends no `X-Api-Key` when there is no client ID.
+- `industry_valuation_dist` is deprecated ahead of upstream retirement; `industry_valuation` peer comparisons are unchanged.
 
 References:
 
@@ -138,9 +138,9 @@ access_token = "your_access_token"
 token_expire_time = "2025-07-22T00:00:00"  # ISO8601 format, UTC time
 
 # Optional (uses China endpoints by default)
-# http_url = "https://openapi.longportapp.com"
-# quote_ws_url = "wss://openapi-quote.longportapp.com"
-# trade_ws_url = "wss://openapi-trade.longportapp.com"
+# http_url = "https://openapi.longbridge.com"
+# quote_ws_url = "wss://openapi-quote.longbridge.com/v2"
+# trade_ws_url = "wss://openapi-trade.longbridge.com/v2"
 # enable_papertrading = false
 # quote_transport = "http"  # optional; "ws" by default, or LONGBRIDGE_QUOTE_TRANSPORT
 # enable_overnight = false  # optional; true by default in this Julia SDK
@@ -565,7 +565,8 @@ These methods require US credentials. See [US Assets and Region Restrictions](#u
 - `forecast_eps(ctx, symbol)`: Analyst EPS forecasts
 - `consensus(ctx, symbol)`: Revenue / profit / EPS consensus vs actual
 - `valuation(ctx, symbol)` / `valuation_history(ctx, symbol)`: PE/PB/PS/dividend yield
-- `industry_valuation(ctx, symbol)` / `industry_valuation_dist(ctx, symbol)`: Peer comparison
+- `industry_valuation(ctx, symbol)`: Industry peer valuation comparison
+- `industry_valuation_dist(ctx, symbol)`: Deprecated industry valuation distribution; upstream is retiring this endpoint.
 - `company(ctx, symbol)` / `executive(ctx, symbol)` / `shareholder(ctx, symbol)` / `fund_holder(ctx, symbol)`
 - `corp_action(ctx, symbol)`: Corporate actions (dividends, splits, buybacks)
 - `invest_relation(ctx, symbol)`, `operating(ctx, symbol)`, `buyback(ctx, symbol)`, `ratings(ctx, symbol)`
@@ -670,8 +671,8 @@ Unix-seconds value as `timestamp_unix` without changing the default columns.
 - `AssetContext(config)`: Create context (HTTP-only, no disconnect needed)
 - `statements(ctx, type::StatementType.T; page, page_size)`: Paginated list of statement records (`type` = `Daily` / `Monthly`)
 - `statement_download_url(ctx, file_key)`: Resolve a statement record's download URL
-- `bank_cards(ctx)` / `edda_applications(ctx, card_id, currency)`: Linked cards and eDDA applications; use the numeric `BankCard.id`.
-- `stock_transfers_in(ctx, GetStockTransfersInOptions(...))` / `stock_transfers_out(ctx, GetStockTransfersOutOptions(...))`: Transfer applications with direction-specific state filters.
+- `bank_cards(ctx)` / `edda_applications(ctx, card_id, currency)`: Linked cards and eDDA applications; use the numeric `BankCard.id`. Binding failure text is in `BankCard.bind_fail_reason`.
+- `stock_transfers_in(ctx, GetStockTransfersInOptions(...))` / `stock_transfers_out(ctx, GetStockTransfersOutOptions(...))`: Transfer applications with direction-specific state filters. An unset or `Unknown` state lists all states. Both directions expose `agree_at`, `refuse_at` and `cancel_at`.
 - `reward_records(ctx, GetRewardRecordsOptions(...))`: Reward history. There is no date filter; page and filter locally.
 - `coupons(ctx, GetCouponsOptions(...))` / `coupon_orders(ctx, card_id, order_type)`: Unexpired coupons by default; use `expired=true` for expired coupons. For orders use the 32-character hex `Coupon.card_id` and `CouponOrderType.Locked` / `Settled`.
 - `deposits(ctx, GetDepositsOptions(...))` / `withdrawals(ctx, GetWithdrawalsOptions(...))`: Use `page` (starts at 1) and `size` (default 20, capped at 20 for deposits and 50 for withdrawals). `has_more` means the requested page was full; the next page can still be empty.
@@ -716,6 +717,7 @@ decode as `Unknown`; raw numeric codes are available in companion `*_raw` fields
 - `SignalContext(config)`: Create context (HTTP-only, no disconnect needed)
 - `signals(ctx, ::SignalsOptions)`: Query signals, filtered by symbol/strategy/catalyst/time, paged with `limit`/`offset`
 - `signal(ctx, signal_id)`: One signal including the full analysis in `json_data`
+- These two calls are unavailable for Longbridge Hong Kong accounts (including credentials with an unknown account channel). `err.code == SIGNALS_NOT_AVAILABLE_CODE` (`-403001`) means the request was blocked locally and should not be retried.
 - `security_facts(ctx, ::SecurityFactsOptions)`: A security's catalyst-fact events (anomaly detections, factor readings, sources, NL summaries)
 
 ### Grid Trading (`GridContext`)

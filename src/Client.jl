@@ -11,6 +11,7 @@ using ..ControlProtocol
 using ..Errors
 using ..OAuth: access_token as oauth_access_token
 using ..HttpClient: HTTP_CLIENT
+using ..RequestPolicy: check_signals_account, is_signals_path, request_url, validate_request_target
 
 export WSClient, refresh_token, post, put, delete, shutdown!
 
@@ -232,6 +233,7 @@ function _http_request(
     body::Union{Dict,Nothing} = nothing,
     dc_region::Union{Symbol,Nothing} = nothing,
     query_for_token::Union{Function,Nothing} = nothing,
+    requires_signals_access::Bool = false,
 )
     try
         body_str = isnothing(body) ? nothing : JSON.json(body)
@@ -242,7 +244,7 @@ function _http_request(
         if config.auth_mode == :oauth
             # OAuth mode: Bearer token, no HMAC signature
             token = oauth_access_token(config.oauth)
-            push!(headers, "X-Api-Key" => config.app_key)
+            isempty(config.app_key) || push!(headers, "X-Api-Key" => config.app_key)
             push!(headers, "Authorization" => "Bearer $token")
             current_region = Config._credential_is_us(token) ? :us : :ap
         else
@@ -254,9 +256,16 @@ function _http_request(
             push!(headers, "X-Timestamp" => timestamp)
             current_region = Config.dc_region(config)
         end
-        _check_dc_region(path, current_region, dc_region)
+        requires_signals_access && check_signals_account(token)
+        base_url = _regional_http_url(config, current_region)
+        validate_request_target(base_url, path)
+        raw_signals = requires_signals_access || is_signals_path(path)
+        !requires_signals_access && raw_signals && check_signals_account(token)
         effective_params = isnothing(query_for_token) ? params : query_for_token(params, token)
         query_string = _build_query_string(effective_params)
+        url = request_url(base_url, path, query_string)
+        !raw_signals && is_signals_path(url.path; wire = true) && check_signals_account(token)
+        _check_dc_region(path, current_region, dc_region)
         push!(headers, "Content-Type" => "application/json; charset=utf-8")
         if config.auth_mode != :oauth
             signature = sign(
@@ -272,16 +281,14 @@ function _http_request(
 
         push!(headers, DC_REGION_HEADER => String(current_region))
         config.enable_papertrading && push!(headers, PAPERTRADING_HEADER => "true")
-        base_url = _regional_http_url(config, current_region)
         # query string 已参与签名，必须原样上线：不要改用 HTTP.jl 的 `query=`
         # 关键字，以免重新编码后与签名不一致。
-        full_url = base_url * path * (isempty(query_string) ? "" : "?" * query_string)
 
         # 单一 HTTP.request 入口覆盖 GET/POST/PUT/DELETE；DELETE 带 body 时
         # （Alert/Sharelist 等接口）同样走这里，无需分支。
         return HTTP.request(
             method,
-            full_url;
+            url;
             headers,
             body = body_str,
             client = HTTP_CLIENT,
@@ -301,7 +308,8 @@ http_get(
     params::Dict{String,Any} = Dict{String,Any}(),
     dc_region::Union{Symbol,Nothing} = nothing,
     query_for_token::Union{Function,Nothing} = nothing,
-) = _http_request(config, "GET", path; params, dc_region, query_for_token)
+    requires_signals_access::Bool = false,
+) = _http_request(config, "GET", path; params, dc_region, query_for_token, requires_signals_access)
 
 http_post(
     config::Config.Settings,

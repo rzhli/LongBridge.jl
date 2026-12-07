@@ -3,6 +3,20 @@ module Errors
 using JSON, HTTP, EnumX
 
 export LongBridgeError, UnexpectedHttpResponse, OAuthError, OAuthErrorCode, @lperror, ApiResponse
+export InvalidRequestPath, SIGNALS_NOT_AVAILABLE_CODE, SIGNALS_NOT_AVAILABLE_MESSAGE
+
+const SIGNALS_NOT_AVAILABLE_CODE = -403001
+const SIGNALS_NOT_AVAILABLE_MESSAGE =
+    "signals are not available for this account. There is no alternative; do not retry."
+
+"""A locally rejected REST path that is invalid or does not target the configured endpoint."""
+struct InvalidRequestPath <: Exception
+    path::String
+    base_url::String
+end
+
+Base.showerror(io::IO, err::InvalidRequestPath) =
+    print(io, "invalid API request path ", repr(err.path), " for endpoint ", repr(err.base_url))
 
 """
 Stable OAuth error codes, matching upstream openapi v5.5.0. Codes are never reused.

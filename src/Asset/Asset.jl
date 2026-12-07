@@ -1,11 +1,10 @@
 module Asset
 
-using Base64: base64decode
 using Dates: datetime2unix
-using JSON
 using ..Config
 using ..Client
 using ..Errors
+using ..RequestPolicy: account_channel as _account_channel
 using ..Utils: JSONObject, construct
 using ..AssetProtocol
 using ..AssetProtocol: GetStockTransfersOptions, _account_value
@@ -68,43 +67,6 @@ function statement_download_url(ctx::AssetContext, file_key::AbstractString)
     construct(GetStatementResponse, resp.data)
 end
 
-function _parse_claims(text::AbstractString)
-    isvalid(text) || return nothing
-    try
-        claims = JSON.parse(text)
-        claims isa JSONObject ? claims : nothing
-    catch err
-        err isa InterruptException && rethrow()
-        nothing
-    end
-end
-
-function _channel_claim(claims, field)
-    isnothing(claims) && return nothing
-    value = get(claims, field, nothing)
-    value isa AbstractString || return nothing
-    channel = strip(value)
-    isempty(channel) ? nothing : String(channel)
-end
-
-function _account_channel(token::AbstractString)
-    parts = split(chopprefix(token, "Bearer "), '.'; limit = 3)
-    length(parts) >= 2 || return nothing
-    payload = parts[2]
-    occursin(r"\A[A-Za-z0-9_+/\-]+={0,2}\z", payload) || return nothing
-    unpadded = rstrip(payload, '=')
-    remainder = mod(ncodeunits(unpadded), 4)
-    remainder == 1 && return nothing
-    encoded = replace(unpadded, '-' => '+', '_' => '/') * repeat("=", mod(-remainder, 4))
-    claims = _parse_claims(String(base64decode(encoded)))
-    isnothing(claims) && return nothing
-    direct = _channel_claim(claims, :ac)
-    isnothing(direct) || return direct
-    subject = get(claims, :sub, nothing)
-    nested = subject isa AbstractString ? _channel_claim(_parse_claims(subject), :account_channel) : nothing
-    something(nested, _channel_claim(claims, :account_channel), "lb")
-end
-
 function _account_query(params, token)
     channel = _account_channel(token)
     isnothing(channel) ? params : merge(params, Dict("account_channel" => channel))
@@ -127,7 +89,7 @@ _page_size(size, limit) = isnothing(size) || size <= 0 ? 20 : min(size, limit)
 function _transfer_query(options::GetStockTransfersOptions)
     Dict{String,Any}(
         "market" => (isnothing(options.market) ? nothing : uppercase(strip(options.market))),
-        "state" => _filter_code(options.state),
+        "state" => something(_filter_code(options.state), -1),
         "start" => _unix_seconds(options.start),
         "end" => _unix_seconds(options.end_),
         "page" => options.page,

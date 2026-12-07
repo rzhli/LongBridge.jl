@@ -36,6 +36,8 @@ end
     signals(ctx::SignalContext, opts::SignalsOptions = SignalsOptions()) -> SignalsResponse
 
 按 symbol / 策略 / 催化剂 / 时间范围过滤查询信号，用 `limit` / `offset` 分页。
+长桥香港账户（含无法识别账户渠道的凭证）会在发请求前收到 `LongBridgeError`，
+错误码为 `SIGNALS_NOT_AVAILABLE_CODE`；没有替代接口，不应重试。
 
 端点：`GET /v1/signals`
 """
@@ -50,7 +52,7 @@ function signals(ctx::SignalContext, opts::SignalsOptions = SignalsOptions())
     _put!(params, "end_time", opts.end_time)
     _put!(params, "limit", opts.limit)
     _put!(params, "offset", opts.offset)
-    resp = ApiResponse(Client.http_get(ctx.config, "/v1/signals"; params))
+    resp = ApiResponse(Client.http_get(ctx.config, "/v1/signals"; params, requires_signals_access = true))
     _check(resp)
     construct(SignalsResponse, resp.data)
 end
@@ -59,11 +61,12 @@ end
     signal(ctx::SignalContext, signal_id::AbstractString) -> Signal
 
 按 ID 取单条信号，含 `json_data` 里的完整策略分析。
+账户限制与 [`signals`](@ref) 相同。
 
 端点：`GET /v1/signals/{signal_id}`
 """
 function signal(ctx::SignalContext, signal_id::AbstractString)
-    resp = ApiResponse(Client.http_get(ctx.config, "/v1/signals/$(signal_id)"))
+    resp = ApiResponse(Client.http_get(ctx.config, "/v1/signals/$(signal_id)"; requires_signals_access = true))
     _check(resp)
     construct(Signal, resp.data.signal)
 end

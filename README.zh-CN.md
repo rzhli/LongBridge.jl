@@ -6,14 +6,14 @@
 ## 更新日志
 详细更新说明请见 [NEWS.md](NEWS.md)。
 
-最新版本：**v0.17.0** —— 同步上游 openapi v5.6.0。
+当前版本：**v0.18.0** —— 同步上游 openapi v5.7.0。
 
-### v0.17.0 更新要点
+### v0.18.0 更新要点
 
-- `AssetContext` 新增 9 个 AP 账户只读接口，覆盖银行卡、eDDA、股票转仓、奖励、优惠券和出入金。
-- `CashInfo.redemption_cash` 返回可赎回现金；`business_segments` 补齐地区明细、财报期间及分部金额、ID 和同比。
-- 网格和多腿订单请求会规范化补零的港股代码（`00700.HK` 按 `700.HK` 发送），其他市场不变。
-- `finance_calendar` 文档说明如何补取同日剩余事件；`funds` 接受 Julia 值或 JSON 文本作为筛选条件，无效 JSON 会在发请求前报错。
+- 新增银行卡绑定失败原因和转入处理时间；不指定状态时，转仓列表返回全部状态。
+- 长桥香港账户不再支持 `signals` / `signal`，SDK 在发请求前返回 `-403001`；`security_facts` 不受影响。
+- REST 拒绝无效请求路径；仅有 access token、没有客户端 ID 时，OAuth 不再发送空 `X-Api-Key`。
+- 行业估值分布 `industry_valuation_dist` 已弃用；同业估值对比 `industry_valuation` 不受影响。
 
 参考文档：
 
@@ -130,9 +130,9 @@ access_token = "your_access_token"
 token_expire_time = "2025-07-22T00:00:00"  # ISO8601格式，UTC时间
 
 # 可选项（不填使用默认值，默认为中国大陆节点）
-# http_url = "https://openapi.longportapp.com"
-# quote_ws_url = "wss://openapi-quote.longportapp.com"
-# trade_ws_url = "wss://openapi-trade.longportapp.com"
+# http_url = "https://openapi.longbridge.com"
+# quote_ws_url = "wss://openapi-quote.longbridge.com/v2"
+# trade_ws_url = "wss://openapi-trade.longbridge.com/v2"
 # enable_papertrading = false
 # quote_transport = "http"  # 可选；默认 "ws"，也可由 LONGBRIDGE_QUOTE_TRANSPORT 指定
 # enable_overnight = false  # 可选；本 Julia SDK 默认 true
@@ -547,7 +547,8 @@ Quote.unsubscribe(ctx, ["GOOGL.US"], [SubType.QUOTE, SubType.DEPTH])
 - `forecast_eps(ctx, symbol)`: 分析师 EPS 预测
 - `consensus(ctx, symbol)`: 营收/利润/EPS 一致预期 vs 实际
 - `valuation(ctx, symbol)` / `valuation_history(ctx, symbol)`: P/E/P/B/P/S/股息率
-- `industry_valuation(ctx, symbol)` / `industry_valuation_dist(ctx, symbol)`: 同业对比 / 行业分布
+- `industry_valuation(ctx, symbol)`：同业估值对比
+- `industry_valuation_dist(ctx, symbol)`：行业估值分布，已弃用，上游正在下线。
 - `company(ctx, symbol)`: 公司概况
 - `executive(ctx, symbol)`: 管理层与董事会
 - `shareholder(ctx, symbol)`: 主要股东
@@ -679,8 +680,8 @@ orders = fund_orders(fund_ctx, GetFundOrdersOptions(page=1, size=20))
 - `AssetContext(config)`: 创建上下文（HTTP-only，无需 disconnect）
 - `statements(ctx, type::StatementType.T; page, page_size)`: 结算单分页列表（`type` 为 `Daily` / `Monthly`）
 - `statement_download_url(ctx, file_key)`: 用 `file_key` 换取结算单下载链接
-- `bank_cards(ctx)` / `edda_applications(ctx, card_id, currency)`：查询关联银行卡及 eDDA 申请；传入数字形式的 `BankCard.id`。
-- `stock_transfers_in(ctx, GetStockTransfersInOptions(...))` / `stock_transfers_out(ctx, GetStockTransfersOutOptions(...))`：查询转入、转出申请；两个列表使用不同的状态枚举。
+- `bank_cards(ctx)` / `edda_applications(ctx, card_id, currency)`：查询关联银行卡及 eDDA 申请；传入数字形式的 `BankCard.id`。绑定失败原因见 `BankCard.bind_fail_reason`。
+- `stock_transfers_in(ctx, GetStockTransfersInOptions(...))` / `stock_transfers_out(ctx, GetStockTransfersOutOptions(...))`：查询转入、转出申请；两个列表使用不同的状态枚举。不指定状态或传 `Unknown` 时返回全部状态。两者均提供 `agree_at`、`refuse_at`、`cancel_at`。
 - `reward_records(ctx, GetRewardRecordsOptions(...))`：奖励记录；不支持日期筛选，可逐页获取后自行过滤。
 - `coupons(ctx, GetCouponsOptions(...))` / `coupon_orders(ctx, card_id, order_type)`：默认查询未过期优惠券；`expired=true` 查已过期。查询用券订单时，传入 32 位十六进制 `Coupon.card_id` 和 `CouponOrderType.Locked` / `Settled`。
 - `deposits(ctx, GetDepositsOptions(...))` / `withdrawals(ctx, GetWithdrawalsOptions(...))`：查询出入金记录。`page` 从 1 开始，`size` 默认 20，入金与出金上限分别为 20 和 50；`has_more` 表示本页已满，不保证下一页有记录。
@@ -724,6 +725,7 @@ orders = fund_orders(fund_ctx, GetFundOrdersOptions(page=1, size=20))
 - `SignalContext(config)`: 创建上下文（HTTP-only，无需 disconnect）
 - `signals(ctx, ::SignalsOptions)`: 按标的/策略/催化剂/时间过滤查询信号，`limit`/`offset` 分页
 - `signal(ctx, signal_id)`: 单条信号，含 `json_data` 完整分析
+- 长桥香港账户（包括无法识别账户渠道的凭证）不可调用这两个接口；`err.code == SIGNALS_NOT_AVAILABLE_CODE`（`-403001`）表示请求在本地被拒绝，不应重试。
 - `security_facts(ctx, ::SecurityFactsOptions)`: 某标的的催化剂事实事件（异常检测、因子读数、来源、文本摘要）
 
 ### 网格交易（GridContext）

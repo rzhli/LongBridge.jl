@@ -29,6 +29,7 @@ end
 include("Core/Constant.jl")
 include("Core/Errors.jl")
 include("Core/Utils.jl")
+include("Core/RequestPolicy.jl")
 include("Core/USProtocol.jl")
 include("Core/Cache.jl")
 include("Core/Commands.jl")
@@ -129,6 +130,7 @@ export Quote,
     VERSION
 
 export LongBridgeError, UnexpectedHttpResponse, OAuthError, OAuthErrorCode, ApiResponse
+export InvalidRequestPath, SIGNALS_NOT_AVAILABLE_CODE, SIGNALS_NOT_AVAILABLE_MESSAGE
 
 # --- Config ---
 export Settings, config, from_oauth                        # 配置加载（config 是 Settings 的兼容别名）

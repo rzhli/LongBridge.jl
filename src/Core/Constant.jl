@@ -20,12 +20,12 @@ export DEFAULT_HTTP_URL,
     SecuritiesUpdateMode
 
 # --- 默认API地址 ---
-const DEFAULT_HTTP_URL = "https://openapi.longportapp.com"
-const DEFAULT_HTTP_URL_CN = "https://openapi.longportapp.cn"
-const DEFAULT_QUOTE_WS = "wss://openapi-quote.longportapp.com/v2"
-const DEFAULT_TRADE_WS = "wss://openapi-trade.longportapp.com/v2"
-const DEFAULT_QUOTE_WS_CN = "wss://openapi-quote.longportapp.cn/v2"
-const DEFAULT_TRADE_WS_CN = "wss://openapi-trade.longportapp.cn/v2"
+const DEFAULT_HTTP_URL = "https://openapi.longbridge.com"
+const DEFAULT_HTTP_URL_CN = "https://openapi.longbridge.cn"
+const DEFAULT_QUOTE_WS = "wss://openapi-quote.longbridge.com/v2"
+const DEFAULT_TRADE_WS = "wss://openapi-trade.longbridge.com/v2"
+const DEFAULT_QUOTE_WS_CN = "wss://openapi-quote.longbridge.cn/v2"
+const DEFAULT_TRADE_WS_CN = "wss://openapi-trade.longbridge.cn/v2"
 
 # --- 协议常量 ---
 const PROTOCOL_VERSION = 1  # 协议版本号， 目前仅支持一个版本

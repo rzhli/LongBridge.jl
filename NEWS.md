@@ -1,5 +1,16 @@
 # Release Notes
 
+## v0.18.0 (2026-12-07)
+
+Syncs `longbridge/openapi` v5.7.0 (`617dfda1`), including #642–#646. Upstream v5.6.1 republished v5.6.0 without SDK behavior changes, so it needs no separate Julia update.
+
+- `BankCard.bind_fail_reason` exposes the gateway's binding failure reason, or `""` when omitted. `StockTransferIn` now exposes `agree_at`, `refuse_at` and `cancel_at` as UTC `DateTime` or `nothing`. The old positional constructors still work. Both transfer lists send `state=-1` for an unset or `Unknown` filter, so they no longer silently return only submitted applications. An explicit `Submitted` still sends `0`.
+- `signals` and `signal` are no longer available to Longbridge Hong Kong accounts. The SDK rejects them locally with `LongBridgeError` code `SIGNALS_NOT_AVAILABLE_CODE` (`-403001`). Channels `lb` and `lb_hk` (ASCII case-insensitive), tokens without a channel and undecodable tokens are treated as Hong Kong. This applies to direct REST requests to the same routes as well. Do not retry; `security_facts` is unaffected but is not a replacement.
+- REST paths must start with `/` and resolve to the configured scheme, host, port and userinfo. Malformed URLs and paths raise `InvalidRequestPath` before the REST request is sent. The signal check uses both the supplied path and the parsed request URL.
+- OAuth REST requests with a bare access token no longer send an empty `X-Api-Key` header. OAuth handles with a client ID and API-key authentication send the same headers as before.
+- `industry_valuation_dist`, `IndustryValuationDist` and `ValuationDist` are deprecated because the upstream endpoint is being retired. The peer comparison API `industry_valuation` remains supported and is not a drop-in replacement for distribution data.
+- Default HTTP and WebSocket endpoints now use `longbridge.com` / `longbridge.cn` (replacing `longportapp.com` / `longportapp.cn`).
+
 ## v0.17.0 (2026-11-28)
 
 Syncs `longbridge/openapi` v5.6.0 (`4380399bd`).

@@ -70,6 +70,7 @@ include("test_v5_4_0_sync.jl")
 include("test_v5_5_0_sync.jl")
 
 include("test_v5_6_0_sync.jl")
+include("test_v5_7_0_sync.jl")
 
 # JSON3.jl -> JSON.jl 1.0 迁移：解析/构造行为回归
 include("test_json_migration.jl")
@@ -79,9 +80,9 @@ include("test_http_client.jl")
 
 @testset "Config defaults" begin
     direct_cfg = Settings("k", "s", "t", DateTime(2099, 1, 1))
-    @test direct_cfg.http_url == LongBridge.Constant.DEFAULT_HTTP_URL_CN
-    @test direct_cfg.quote_ws_url == LongBridge.Constant.DEFAULT_QUOTE_WS_CN
-    @test direct_cfg.trade_ws_url == LongBridge.Constant.DEFAULT_TRADE_WS_CN
+    @test direct_cfg.http_url == "https://openapi.longbridge.cn"
+    @test direct_cfg.quote_ws_url == "wss://openapi-quote.longbridge.cn/v2"
+    @test direct_cfg.trade_ws_url == "wss://openapi-trade.longbridge.cn/v2"
 
     mktemp() do f, io
         write(io, """

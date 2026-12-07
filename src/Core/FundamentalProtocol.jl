@@ -752,6 +752,7 @@ end
 
 # ── industry_valuation_dist ────────────────────────────────────────
 
+"""Deprecated: distribution of one valuation metric from the retiring `industry_valuation_dist` endpoint."""
 struct ValuationDist
     low::Union{Dec64,Nothing}
     high::Union{Dec64,Nothing}
@@ -776,6 +777,7 @@ end
 _opt_dist(v::Nothing) = nothing
 _opt_dist(v) = construct(ValuationDist, v)
 
+"""Deprecated response type from the retiring `industry_valuation_dist` endpoint."""
 struct IndustryValuationDist
     pe::Union{ValuationDist,Nothing}
     pb::Union{ValuationDist,Nothing}
