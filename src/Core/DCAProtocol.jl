@@ -101,11 +101,7 @@ function construct(::Type{DcaPlan}, obj::JSONObject)
         elseif pia_raw isa Number
             Dec64(pia_raw)
         else
-            try
-                parse(Dec64, String(pia_raw))
-            catch
-                Dec64(0)
-            end
+            something(tryparse(Dec64, String(pia_raw)), Dec64(0))
         end
 
     DcaPlan(

@@ -6,14 +6,13 @@
 ## 更新日志
 详细更新说明请见 [NEWS.md](NEWS.md)。
 
-当前版本：**v0.18.0** —— 同步上游 openapi v5.7.0。
+当前版本：**v0.19.0** —— 同步上游 openapi v5.8.0 及 Julia 1.13 全面优化。
 
-### v0.18.0 更新要点
+### v0.19.0 更新要点
 
-- 新增银行卡绑定失败原因和转入处理时间；不指定状态时，转仓列表返回全部状态。
-- 长桥香港账户不再支持 `signals` / `signal`，SDK 在发请求前返回 `-403001`；`security_facts` 不受影响。
-- REST 拒绝无效请求路径；仅有 access token、没有客户端 ID 时，OAuth 不再发送空 `X-Api-Key`。
-- 行业估值分布 `industry_valuation_dist` 已弃用；同业估值对比 `industry_valuation` 不受影响。
+- 新增 `deposit_detail(ctx, id)` / `withdrawal_detail(ctx, id)`（仅 AP 账户）以及 `DepositDetail`、`WithdrawalDetail`、`WithdrawalProgressStep`、`WithdrawalProgressSubStep`，返回客户可见备注、收付款银行、手续费及出金进度节点。
+- 解码时自动过滤仅内部可见的入金备注（`DepositDetail.remark`），按单路径段百分号编码记录 ID，并导出 `INVALID_ARGUMENT_CODE`（`-400001`）与 `RECORD_NOT_FOUND_CODE`（`-404001`）。
+- 依据 Julia 1.13 官方手册优化类型稳定性、内存分配与并发安全：字段特化的 `to_dataframe` 与紧凑列类型、具体化选项字段、`@atomic` 写时复制缓存、热路径 `@lock`、`tryparse` 协议解析与无阻塞 GC finalizer。
 
 参考文档：
 
@@ -685,8 +684,9 @@ orders = fund_orders(fund_ctx, GetFundOrdersOptions(page=1, size=20))
 - `reward_records(ctx, GetRewardRecordsOptions(...))`：奖励记录；不支持日期筛选，可逐页获取后自行过滤。
 - `coupons(ctx, GetCouponsOptions(...))` / `coupon_orders(ctx, card_id, order_type)`：默认查询未过期优惠券；`expired=true` 查已过期。查询用券订单时，传入 32 位十六进制 `Coupon.card_id` 和 `CouponOrderType.Locked` / `Settled`。
 - `deposits(ctx, GetDepositsOptions(...))` / `withdrawals(ctx, GetWithdrawalsOptions(...))`：查询出入金记录。`page` 从 1 开始，`size` 默认 20，入金与出金上限分别为 20 和 50；`has_more` 表示本页已满，不保证下一页有记录。
+- `deposit_detail(ctx, id)` / `withdrawal_detail(ctx, id)`：查询单笔入金/出金详情（`DepositDetail` / `WithdrawalDetail`），包含面向客户的备注（`DepositDetail.remark`、`WithdrawalDetail.admin_remark` / `statement_remark`）、收付款银行、手续费及出金进度节点（`progress` / `sub_steps`）。空 ID 会在本地以 `INVALID_ARGUMENT_CODE`（`-400001`）报错；服务端返回空记录时以 `RECORD_NOT_FOUND_CODE`（`-404001`）报错。
 
-这 9 个账户记录接口均为只读，仅支持 AP 账户。日期筛选参数和返回的 `DateTime` 均按 UTC 解释。
+这 11 个账户记录接口均为只读，仅支持 AP 账户。日期筛选参数和返回的 `DateTime` 均按 UTC 解释。
 未识别的状态为 `Unknown`，原始数字代码可从对应的 `*_raw` 字段获取。
 
 ### 选股器（ScreenerContext）

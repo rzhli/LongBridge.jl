@@ -12,7 +12,8 @@ export BankCardStatus, BankCardWitnessState, BankCardBindState, AuthorizationSta
     CouponFundDeduct, CouponQuote, CouponIpo, CouponIpoCommission, CouponIpoInterest,
     CouponPlatformFeeDeduct, CouponStockCounter, CouponStockFallback, CouponStock,
     CouponStockFragment, Coupon, CouponsResponse, CouponOrder, Deposit, DepositsResponse,
-    Withdrawal, WithdrawalsResponse
+    Withdrawal, WithdrawalsResponse, DepositDetail, WithdrawalProgressSubStep,
+    WithdrawalProgressStep, WithdrawalDetail
 
 @enumx BankCardStatus Unknown=-1 Unverified=0 UnderReview=1 Verified=2
 @enumx BankCardWitnessState Unknown=-1 NotRequired=1 Pending=2 Witnessed=3
@@ -589,6 +590,110 @@ struct WithdrawalsResponse <: _AccountRecord
     has_more::Bool
 end
 
+"""
+Deposit record details returned by `deposit_detail`.
+`remark` is the trimmed reviewer note only when `client_to_see_remark` is true,
+the deposit is not credited, and the note is non-blank; staff-only notes are
+dropped during decoding. Receipt images and `modify_template` are not modelled.
+"""
+struct DepositDetail <: _AccountRecord
+    id::String
+    order_id::String
+    bill_id::String
+    created_at::_AccountTime
+    updated_at::_AccountTime
+    account_at::_AccountTime
+    currency::String
+    amount::_AccountAmount
+    receivable_amount::_AccountAmount
+    fee::_AccountAmount
+    state::String
+    state_code::DepositState.T
+    state_code_raw::_AccountCode
+    sub_state_code::Int32
+    remark::Union{String,Nothing}
+    client_to_see_remark::Bool
+    bank_operation_type_id::String
+    bank_operation_type_name::String
+    reference_no::String
+    channel_serial_no::String
+    can_cancel::Bool
+    can_reminder::Bool
+    account_channel::String
+    account_no::String
+    lb_bank_name::String
+    lb_bank_account::String
+    lb_bank_code::String
+    lb_bank_addr::String
+    lb_bank_user_name::String
+    fps_account::String
+    to_bank_id::String
+    to_bank_name::String
+    user_bank_name::String
+    user_bank_account::String
+    user_bank_swift_code::String
+    user_card_id::String
+    ant_user_bank_name::String
+    modify_fields::Vector{String}
+    need_modify_field_type::Int32
+    voucher_count::Int64
+end
+
+"""One sub-step of a withdrawal progress step."""
+struct WithdrawalProgressSubStep <: _AccountRecord
+    node::String
+    title::String
+    time::_AccountTime
+end
+
+"""One step of a withdrawal's progress (applied, reviewed, remitted, …)."""
+struct WithdrawalProgressStep <: _AccountRecord
+    node::String
+    phase::String
+    title::String
+    desc::String
+    state::Int32
+    time::_AccountTime
+    estimate_time::_AccountTime
+    estimate_desc::String
+    sub_steps::Vector{WithdrawalProgressSubStep}
+end
+
+"""
+Withdrawal record details returned by `withdrawal_detail`.
+Personal payee details (`name`, `bank_account_name`, `payee_address`) and card-change
+history (`records`, `to_be_changed_card`) are not modelled.
+"""
+struct WithdrawalDetail <: _AccountRecord
+    id::String
+    order_id::String
+    external_order_no::String
+    created_at::_AccountTime
+    updated_at::_AccountTime
+    currency::String
+    amount::_AccountAmount
+    fee::_AccountAmount
+    mmf_fee::_AccountAmount
+    settlement::String
+    state_code::WithdrawalState.T
+    state_code_raw::_AccountCode
+    state_description::String
+    admin_remark::String
+    statement_remark::String
+    apply_type::Int32
+    payment_method::String
+    account_channel::String
+    securities_account::String
+    card_id::String
+    bank::String
+    bank_en::String
+    account::String
+    swift_code::String
+    can_edit_address::Bool
+    can_edit_card::Bool
+    progress::Vector{WithdrawalProgressStep}
+end
+
 _account_number(value) = value isa AbstractString ? tryparse(Float64, strip(value)) : value
 
 function _account_int(::Type{T}, value) where {T<:Integer}
@@ -602,7 +707,7 @@ function _account_int(::Type{T}, value) where {T<:Integer}
 end
 
 function _account_rfc3339(value::AbstractString)
-    parts = match(r"\A([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))\z", value)
+    parts = match(r"\A([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))?\z", value)
     isnothing(parts) && return nothing
     day, clock, sign, hours, minutes = parts.captures
     timestamp = tryparse(DateTime, string(day, 'T', clock), dateformat"yyyy-mm-ddTHH:MM:SS")
@@ -648,8 +753,12 @@ _account_named_code(::Type{QuoteInvestorType.T}, value) = get(_QUOTE_INVESTOR_CO
 
 function _account_code(::Type{T}, value) where {T<:EnumX.Enum}
     if value isa AbstractString
-        named = _account_named_code(T, strip(value))
+        text = strip(value)
+        named = _account_named_code(T, text)
         isnothing(named) || return Int32(named)
+        for item in instances(T)
+            Int32(item) != -1 && string(item) == text && return Int32(item)
+        end
     end
     _account_int(Int32, value)
 end
@@ -679,7 +788,8 @@ _account_value(::Type{Union{T,Nothing}}, value) where {T<:Integer} = _account_in
 function _account_value(::Type{_AccountAmount}, value)
     value isa Bool && return nothing
     value isa Union{AbstractString,Real} || return nothing
-    amount = tryparse(Dec128, value isa AbstractString ? strip(value) : string(value))
+    text = value isa AbstractString ? replace(strip(value), ',' => "") : string(value)
+    amount = tryparse(Dec128, text)
     isnothing(amount) || !isfinite(amount) ? nothing : amount
 end
 
@@ -709,8 +819,14 @@ _account_value(::Type{Dict{String,String}}, value) = Dict{String,String}(
 
 _account_wire(::Type, obj, field) = _account_get(obj, field)
 
-function _account_wire(::Type{T}, obj, field) where {T<:Union{TransferStock,Withdrawal}}
+function _account_wire(::Type{T}, obj, field) where {T<:Union{TransferStock,Withdrawal,WithdrawalDetail}}
     field === :state_code && return get(obj, :state, _account_get(obj, :state_code))
+    field === :progress && T === WithdrawalDetail && return get(obj, :items, _account_get(obj, :progress))
+    _account_get(obj, field)
+end
+
+function _account_wire(::Type{WithdrawalProgressStep}, obj, field)
+    field === :sub_steps && return get(obj, :sub_items, _account_get(obj, :sub_steps))
     _account_get(obj, field)
 end
 
@@ -783,4 +899,33 @@ function construct(::Type{Deposit}, obj::JSONObject)
     vouchers = get(obj, :vouchers, _account_get(obj, :voucher_count))
     voucher_count = vouchers isa AbstractVector ? length(vouchers) : _account_value(Int64, vouchers)
     _account_record(Deposit, obj, (; voucher_count))
+end
+
+function construct(::Type{DepositDetail}, obj::JSONObject)
+    vouchers = get(obj, :vochers, get(obj, :vouchers, _account_get(obj, :voucher_count)))
+    voucher_count = vouchers isa AbstractVector ? length(vouchers) : _account_value(Int64, vouchers)
+
+    state_wire = _account_get(obj, :state_code)
+    has_raw = haskey(obj, :state_code_raw)
+    if isnothing(state_wire) && !has_raw
+        state_code = DepositState.Processing
+        state_code_raw = Int32(DepositState.Processing)
+    else
+        state_code = _account_value(DepositState.T, state_wire)
+        state_code_raw = has_raw ? _account_int(Int32, _account_get(obj, :state_code_raw)) :
+            _account_code(DepositState.T, state_wire)
+    end
+
+    client_to_see_remark = _account_value(Bool, _account_get(obj, :client_to_see_remark))
+    raw_remark = strip(_account_value(String, _account_get(obj, :remark)))
+    visible = client_to_see_remark && state_code_raw !== Int32(DepositState.Credited)
+    remark = (visible && !isempty(raw_remark)) ? String(raw_remark) : nothing
+
+    _account_record(DepositDetail, obj, (;
+        state_code,
+        state_code_raw,
+        remark,
+        client_to_see_remark,
+        voucher_count,
+    ))
 end

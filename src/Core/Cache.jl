@@ -30,7 +30,7 @@ CacheItem
 
 缓存项，包含数据和过期时间。
 """
-mutable struct CacheItem{T}
+struct CacheItem{T}
     data::T
     expires_at::DateTime
 
@@ -107,12 +107,13 @@ function get_or_update(cache::SimpleCache{T}, update_func::F)::T where {T,F}
         cache.item = CacheItem(new_data, cache.ttl_seconds)
         return new_data
     catch e
+        e isa InterruptException && rethrow()
         # 如果更新失败，且有旧缓存，则返回旧缓存
         if !isnothing(cache.item)
             @warn "Cache update failed, using stale data" exception=(e, catch_backtrace())
             return cache.item.data
         else
-            rethrow(e)
+            rethrow()
         end
     end
 end
@@ -151,6 +152,7 @@ function get_or_update(cache::CacheWithKey{K,V}, key::K, update_func::F)::V wher
         cache.items[key] = CacheItem(new_data, cache.ttl_seconds)
         return new_data
     catch e
+        e isa InterruptException && rethrow()
         # 如果更新失败，且有旧缓存，则返回旧缓存
         if haskey(cache.items, key)
             @warn "Cache update failed for key $key, using stale data" exception=(
@@ -159,7 +161,7 @@ function get_or_update(cache::CacheWithKey{K,V}, key::K, update_func::F)::V wher
             )
             return cache.items[key].data
         else
-            rethrow(e)
+            rethrow()
         end
     end
 end
@@ -196,19 +198,10 @@ cleanup_expired!(cache::CacheWithKey)
 
 清理带键缓存中过期的项。
 """
-function cleanup_expired!(cache::CacheWithKey{K}) where {K}
-    expired_keys = K[]
-    for (key, item) in cache.items
-        if is_expired(item)
-            push!(expired_keys, key)
-        end
-    end
-
-    for key in expired_keys
-        delete!(cache.items, key)
-    end
-
-    return length(expired_keys)
+function cleanup_expired!(cache::CacheWithKey)
+    before = length(cache.items)
+    filter!(p -> !is_expired(p.second), cache.items)
+    return before - length(cache.items)
 end
 
 """
@@ -347,7 +340,7 @@ function update_quote!(
     symbol::AbstractString,
     quote_data::Q,
 ) where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = _get_security!(store, symbol)
         security.quote_data = quote_data
     end
@@ -363,7 +356,7 @@ function update_depth!(
     symbol::AbstractString,
     depth::D,
 ) where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = _get_security!(store, symbol)
         security.depth = depth
     end
@@ -379,7 +372,7 @@ function update_brokers!(
     symbol::AbstractString,
     brokers::B,
 ) where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = _get_security!(store, symbol)
         security.brokers = brokers
     end
@@ -395,7 +388,7 @@ function update_trades!(
     symbol::AbstractString,
     new_trades::AbstractVector{T},
 ) where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = _get_security!(store, symbol)
         if length(new_trades) >= security.max_trades
             empty!(security.trades)
@@ -421,7 +414,7 @@ function update_candlesticks!(
     period::Int,
     new_candlesticks::AbstractVector{C},
 ) where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         key = (String(symbol), period)
         data = get!(store.candlesticks, key) do
             CandlestickData{C}()
@@ -445,7 +438,7 @@ function get_quote(
     store::RealtimeStore{Q,D,B,T,C},
     symbol::AbstractString,
 )::Union{Nothing,Q} where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = get(store.securities, String(symbol), nothing)
         isnothing(security) ? nothing : security.quote_data
     end
@@ -460,7 +453,7 @@ function get_depth(
     store::RealtimeStore{Q,D,B,T,C},
     symbol::AbstractString,
 )::Union{Nothing,D} where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = get(store.securities, String(symbol), nothing)
         isnothing(security) ? nothing : security.depth
     end
@@ -475,7 +468,7 @@ function get_brokers(
     store::RealtimeStore{Q,D,B,T,C},
     symbol::AbstractString,
 )::Union{Nothing,B} where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = get(store.securities, String(symbol), nothing)
         isnothing(security) ? nothing : security.brokers
     end
@@ -495,7 +488,7 @@ function get_trades(
     symbol::AbstractString;
     count::Int = 0,
 )::Vector{T} where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         security = get(store.securities, String(symbol), nothing)
         if isnothing(security)
             return T[]
@@ -524,7 +517,7 @@ function get_candlesticks(
     period::Int;
     count::Int = 0,
 )::Vector{C} where {Q,D,B,T,C}
-    lock(store.lock) do
+    @lock store.lock begin
         key = (String(symbol), period)
         data = get(store.candlesticks, key, nothing)
         if isnothing(data)
@@ -544,7 +537,7 @@ end
 清空所有缓存数据。
 """
 function clear_store!(store::RealtimeStore)
-    lock(store.lock) do
+    @lock store.lock begin
         empty!(store.securities)
         empty!(store.candlesticks)
     end
@@ -556,7 +549,7 @@ end
 清除指定证券和周期的K线数据（用于取消订阅时）。
 """
 function clear_candlesticks!(store::RealtimeStore, symbol::AbstractString, period::Int)
-    lock(store.lock) do
+    @lock store.lock begin
         delete!(store.candlesticks, (String(symbol), period))
     end
 end

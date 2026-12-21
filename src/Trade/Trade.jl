@@ -138,7 +138,16 @@ end
 
 function _finalize_trade_context!(ctx::TradeContext)
     try
-        _request_shutdown!(ctx.inner)
+        inner = ctx.inner
+        atomic_xchg!(inner.shutdown, true)
+        isopen(inner.command_ch) && close(inner.command_ch)
+        ws = inner.ws_client
+        # Defer WSClient shutdown (logging, lock acquisition, task interrupts)
+        # outside the finalizer so GC never triggers a task switch.
+        isnothing(ws) || @async try
+            Client.shutdown!(ws)
+        catch
+        end
     catch
         # Finalizers must never surface exceptions during GC or process exit.
     end
@@ -146,10 +155,10 @@ function _finalize_trade_context!(ctx::TradeContext)
 end
 
 function _is_reconnectable_ws_error(e)
-    msg = sprint(showerror, e)
-    return (e isa LongBridgeError && (occursin("WebSocket", e.message) || e.code == 408)) ||
-           (e isa ArgumentError && occursin("WebSocket", msg)) ||
-           e isa EOFError
+    e isa EOFError && return true
+    e isa LongBridgeError && return occursin("WebSocket", e.message) || e.code == 408
+    e isa ArgumentError && return occursin("WebSocket", sprint(showerror, e))
+    return false
 end
 
 function _submit_command!(ctx::TradeContext, cmd::AbstractCommand)

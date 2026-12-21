@@ -190,11 +190,13 @@ function _element_type_from_int(n::Integer)
 end
 
 function _element_type_from_value(v)
-    try
-        return _element_type_from_int(v isa AbstractString ? parse(Int, v) : Int(v))
-    catch
-        return ElementType.Unknown
+    if v isa Integer && !(v isa Bool)
+        return _element_type_from_int(v)
+    elseif v isa AbstractString
+        n = tryparse(Int, v)
+        return isnothing(n) ? ElementType.Unknown : _element_type_from_int(n)
     end
+    return ElementType.Unknown
 end
 
 # ── financial_report ───────────────────────────────────────────────
@@ -1000,11 +1002,7 @@ function construct(::Type{FundHolder}, obj::JSONObject)
     elseif pr_raw isa Number
         Dec64(pr_raw)
     else
-        try
-            parse(Dec64, String(pr_raw))
-        catch
-            Dec64(0)
-        end
+        something(tryparse(Dec64, String(pr_raw)), Dec64(0))
     end
     FundHolder(
         String(get(obj, :code, "")),
@@ -2041,16 +2039,12 @@ function _looks_like_macro_indicator(obj::JSONObject)::Bool
 end
 
 function _macro_indicator_items(raw)::Vector{MacroeconomicIndicator}
-    isnothing(raw) && return MacroeconomicIndicator[]
+    raw isa AbstractVector || return MacroeconomicIndicator[]
     items = MacroeconomicIndicator[]
-    try
-        for x in raw
-            if x isa JSONObject && _looks_like_macro_indicator(x)
-                push!(items, construct(MacroeconomicIndicator, x))
-            end
+    for x in raw
+        if x isa JSONObject && _looks_like_macro_indicator(x)
+            push!(items, construct(MacroeconomicIndicator, x))
         end
-    catch
-        return MacroeconomicIndicator[]
     end
     items
 end

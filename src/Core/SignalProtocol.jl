@@ -108,11 +108,7 @@ function _rfc3339_to_datetime(v)::DateTime
     m = match(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?)", core)
     core = isnothing(m) ? core : m.captures[1]
     core = replace(core, " " => "T")
-    try
-        return DateTime(core)
-    catch
-        return unix2datetime(0)
-    end
+    return something(tryparse(DateTime, core), unix2datetime(0))
 end
 
 _str(obj, k) = String(get(obj, k, ""))
@@ -298,7 +294,8 @@ function nl_tags(s::AbstractString)
         arr = JSON.parse(s)
         arr isa AbstractVector || return NlTag[]
         return NlTag[NlTag(String(get(x, :tag, "")), String(get(x, :value, ""))) for x in arr]
-    catch
+    catch err
+        err isa InterruptException && rethrow()
         return NlTag[]
     end
 end

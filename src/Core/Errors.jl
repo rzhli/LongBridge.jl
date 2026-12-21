@@ -3,11 +3,17 @@ module Errors
 using JSON, HTTP, EnumX
 
 export LongBridgeError, UnexpectedHttpResponse, OAuthError, OAuthErrorCode, @lperror, ApiResponse
-export InvalidRequestPath, SIGNALS_NOT_AVAILABLE_CODE, SIGNALS_NOT_AVAILABLE_MESSAGE
+export InvalidRequestPath,
+    SIGNALS_NOT_AVAILABLE_CODE,
+    SIGNALS_NOT_AVAILABLE_MESSAGE,
+    INVALID_ARGUMENT_CODE,
+    RECORD_NOT_FOUND_CODE
 
 const SIGNALS_NOT_AVAILABLE_CODE = -403001
 const SIGNALS_NOT_AVAILABLE_MESSAGE =
     "signals are not available for this account. There is no alternative; do not retry."
+const INVALID_ARGUMENT_CODE = -400001
+const RECORD_NOT_FOUND_CODE = -404001
 
 """A locally rejected REST path that is invalid or does not target the configured endpoint."""
 struct InvalidRequestPath <: Exception
@@ -130,6 +136,7 @@ struct ApiResponse{T}
             data = get(json, :data, nothing)
             return new{typeof(data)}(Int(json.code), String(json.message), data, headers)
         catch err
+            err isa InterruptException && rethrow()
             err isa UnexpectedHttpResponse && rethrow()
             status >= 300 && throw(UnexpectedHttpResponse(
                 status,

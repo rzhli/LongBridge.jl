@@ -130,7 +130,11 @@ export Quote,
     VERSION
 
 export LongBridgeError, UnexpectedHttpResponse, OAuthError, OAuthErrorCode, ApiResponse
-export InvalidRequestPath, SIGNALS_NOT_AVAILABLE_CODE, SIGNALS_NOT_AVAILABLE_MESSAGE
+export InvalidRequestPath,
+    SIGNALS_NOT_AVAILABLE_CODE,
+    SIGNALS_NOT_AVAILABLE_MESSAGE,
+    INVALID_ARGUMENT_CODE,
+    RECORD_NOT_FOUND_CODE
 
 # --- Config ---
 export Settings, config, from_oauth                        # 配置加载（config 是 Settings 的兼容别名）
@@ -682,7 +686,8 @@ export AssetContext, statements, statement_download_url
 export StatementType
 export StatementItem, GetStatementListResponse, GetStatementResponse
 export bank_cards, edda_applications, stock_transfers_in, stock_transfers_out,
-    reward_records, coupons, coupon_orders, deposits, withdrawals
+    reward_records, coupons, coupon_orders, deposits, withdrawals,
+    deposit_detail, withdrawal_detail
 export BankCardStatus, BankCardWitnessState, BankCardBindState, AuthorizationStatus,
     StockTransferInState, StockTransferOutState, TransferStockState, APP_STATE_NOTICED,
     RewardType, RewardDetailKind, RewardStatus, RewardDeliverStatus, CouponStatus,
@@ -697,7 +702,8 @@ export BankCardStatus, BankCardWitnessState, BankCardBindState, AuthorizationSta
     CouponFundDeduct, CouponQuote, CouponIpo, CouponIpoCommission, CouponIpoInterest,
     CouponPlatformFeeDeduct, CouponStockCounter, CouponStockFallback, CouponStock,
     CouponStockFragment, Coupon, CouponsResponse, CouponOrder, Deposit, DepositsResponse,
-    Withdrawal, WithdrawalsResponse
+    Withdrawal, WithdrawalsResponse, DepositDetail, WithdrawalProgressSubStep,
+    WithdrawalProgressStep, WithdrawalDetail
 
 # --- Screener (选股器) ---
 export ScreenerContext,
@@ -808,8 +814,12 @@ export TriggerPriceType,
         DCAContext(cfg)
         ContentContext(cfg)
         ScreenerContext(cfg)
+        SignalContext(cfg)
+        GridContext(cfg)
+        FundContext(cfg)
 
         # Warm small helpers commonly hit on first user call.
+        Utils.normalize_symbol("00700.HK")
         Utils.symbol_to_counter_id("SPY.US")
         Utils.counter_id_to_symbol("ST/HK/700")
     end

@@ -71,6 +71,7 @@ include("test_v5_5_0_sync.jl")
 
 include("test_v5_6_0_sync.jl")
 include("test_v5_7_0_sync.jl")
+include("test_v5_8_0_sync.jl")
 
 # JSON3.jl -> JSON.jl 1.0 迁移：解析/构造行为回归
 include("test_json_migration.jl")
@@ -106,13 +107,23 @@ end
 
 @testset "to_dataframe typed columns" begin
     df = to_dataframe([_ToDataFrameItem("a", 1), _ToDataFrameItem("b", nothing)])
-    @test eltype(df.name) != Any
-    @test eltype(df.count) != Any
+    @test eltype(df.name) === String
+    @test eltype(df.count) === Union{Missing,Int}
     @test df.count[2] === missing
 
     empty_df = to_dataframe(_ToDataFrameItem[])
-    @test eltype(empty_df.name) != Any
-    @test eltype(empty_df.count) != Any
+    @test eltype(empty_df.name) === String
+    @test eltype(empty_df.count) === Union{Missing,Int}
+
+    # Concrete option struct fields and cache exception hygiene
+    @test fieldtype(GetHistoryExecutionsOptions, :page) === Union{Nothing,Int}
+    @test fieldtype(GetAllExecutionsOptions, :page) === Union{Nothing,Int}
+    @test fieldtype(SubmitOrderOptions, :outside_rth) === Union{Nothing,OutsideRTH.T,String}
+    @test !ismutabletype(LongBridge.Cache.CacheItem{Int})
+    cache = LongBridge.Cache.SimpleCache{Int}(60.0)
+    LongBridge.Cache.get_or_update(cache, () -> 42)
+    cache.item = LongBridge.Cache.CacheItem(42, -1)
+    @test_throws InterruptException LongBridge.Cache.get_or_update(cache, () -> throw(InterruptException()))
 end
 
 @testset "HTTP query builder" begin

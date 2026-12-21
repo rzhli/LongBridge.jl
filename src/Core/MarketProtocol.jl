@@ -444,11 +444,7 @@ end
 function _decimal_empty_is_zero(v)
     (isnothing(v) || (v isa AbstractString && isempty(v))) && return Dec64(0)
     v isa Number && return Dec64(v)
-    try
-        return parse(Dec64, String(v))
-    catch
-        return Dec64(0)
-    end
+    something(tryparse(Dec64, String(v)), Dec64(0))
 end
 
 struct AhPremiumKline

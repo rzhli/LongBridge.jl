@@ -1589,7 +1589,7 @@ Base.@kwdef struct SubmitOrderOptions
     limit_offset::Union{Float64,Nothing} = nothing      # 指定价差，例如 "1.2" 表示价差1.2USD(如果是美股), TSLPAMT/TSLPPCT 订单必填
     trailing_amount::Union{Float64,Nothing} = nothing   # 跟踪金额, TSLPAMT订单必填
     trailing_percent::Union{Float64,Nothing} = nothing  # 跟踪涨跌幅，单位为百分比，例如 "2.5" 表示 "2.5%", TSLPPCT 订单必填
-    outside_rth::Union{OutsideRTH.T,AbstractString,Nothing} = nothing
+    outside_rth::Union{OutsideRTH.T,String,Nothing} = nothing
     limit_depth_level::Union{Int,Nothing} = nothing
     trigger_count::Union{Int,Nothing} = nothing
     monitor_price::Union{Float64,Nothing} = nothing
@@ -1617,7 +1617,7 @@ Base.@kwdef struct GetHistoryExecutionsOptions
     symbol::Union{String,Nothing} = nothing
     start_at::Union{Date,Nothing} = nothing
     end_at::Union{Date,Nothing} = nothing
-    page::Union{Integer,Nothing} = nothing
+    page::Union{Int,Nothing} = nothing
 end
 
 Base.@kwdef struct GetTodayExecutionsOptions
@@ -1629,7 +1629,7 @@ Base.@kwdef struct GetAllExecutionsOptions
     order_id::Union{String,Nothing} = nothing
     start_at::Union{Date,DateTime,Nothing} = nothing
     end_at::Union{Date,DateTime,Nothing} = nothing
-    page::Union{Integer,Nothing} = nothing
+    page::Union{Int,Nothing} = nothing
 end
 
 Base.@kwdef struct GetHistoryOrdersOptions

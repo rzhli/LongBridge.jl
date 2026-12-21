@@ -177,6 +177,7 @@ function from_toml(path::AbstractString)
                 @warn "refresh token failed: $(data.message)"
             end
         catch e
+            e isa InterruptException && rethrow()
             @warn "refresh token exception" exception=(e, catch_backtrace())
         end
     end

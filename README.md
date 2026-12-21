@@ -6,14 +6,13 @@ This is an unofficial SDK, currently for personal use only. Some functions in th
 ## Release Notes
 See [NEWS.md](NEWS.md) for detailed release notes.
 
-Current version: **v0.18.0** — sync with upstream openapi v5.7.0.
+Current version: **v0.19.0** — sync with upstream openapi v5.8.0 + Julia 1.13 optimizations.
 
-### v0.18.0 highlights
+### v0.19.0 highlights
 
-- Adds bank-card binding failure reasons and incoming transfer decision times; omitting the transfer state now lists all states.
-- Longbridge Hong Kong accounts can no longer query `signals` or `signal`. The SDK returns local error `-403001`; `security_facts` is unaffected.
-- REST rejects invalid request paths, and OAuth sends no `X-Api-Key` when there is no client ID.
-- `industry_valuation_dist` is deprecated ahead of upstream retirement; `industry_valuation` peer comparisons are unchanged.
+- Adds `deposit_detail(ctx, id)` and `withdrawal_detail(ctx, id)` (AP only), plus `DepositDetail`, `WithdrawalDetail`, `WithdrawalProgressStep` and `WithdrawalProgressSubStep` with customer-visible notes, banks, fees and withdrawal progress steps.
+- Drops staff-only deposit notes during decoding (`DepositDetail.remark`), percent-encodes record IDs as a single path segment, and exposes `INVALID_ARGUMENT_CODE` (`-400001`) and `RECORD_NOT_FOUND_CODE` (`-404001`).
+- Optimizes type stability, allocations and concurrency per Julia 1.13 best practices: specialized `to_dataframe` with tight column types, concrete option struct fields, `@atomic` copy-on-write counter-ID cache, `@lock` on hot paths, `tryparse`-based protocol decoders and non-blocking GC finalizers.
 
 References:
 
@@ -676,8 +675,9 @@ Unix-seconds value as `timestamp_unix` without changing the default columns.
 - `reward_records(ctx, GetRewardRecordsOptions(...))`: Reward history. There is no date filter; page and filter locally.
 - `coupons(ctx, GetCouponsOptions(...))` / `coupon_orders(ctx, card_id, order_type)`: Unexpired coupons by default; use `expired=true` for expired coupons. For orders use the 32-character hex `Coupon.card_id` and `CouponOrderType.Locked` / `Settled`.
 - `deposits(ctx, GetDepositsOptions(...))` / `withdrawals(ctx, GetWithdrawalsOptions(...))`: Use `page` (starts at 1) and `size` (default 20, capped at 20 for deposits and 50 for withdrawals). `has_more` means the requested page was full; the next page can still be empty.
+- `deposit_detail(ctx, id)` / `withdrawal_detail(ctx, id)`: Single-record details (`DepositDetail` / `WithdrawalDetail`), including customer-visible notes (`DepositDetail.remark`, `WithdrawalDetail.admin_remark` / `statement_remark`), receiving/paying banks, fees and withdrawal progress steps (`progress` / `sub_steps`). Empty IDs fail locally with `INVALID_ARGUMENT_CODE` (`-400001`); empty server records fail with `RECORD_NOT_FOUND_CODE` (`-404001`).
 
-The nine account-record methods are read-only and require AP credentials. Their
+The eleven account-record methods are read-only and require AP credentials. Their
 date filters and returned `DateTime` values use UTC. Unknown server status codes
 decode as `Unknown`; raw numeric codes are available in companion `*_raw` fields.
 

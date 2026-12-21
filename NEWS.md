@@ -1,5 +1,24 @@
 # Release Notes
 
+## v0.19.0 (2026-12-21)
+
+Syncs `longbridge/openapi` v5.8.0 (`a6b5cec0`), including #650, and applies Julia 1.13 codebase optimizations (while preserving Julia 1.10 compatibility).
+
+### Account details (upstream v5.8.0)
+
+- Adds `deposit_detail(ctx::AssetContext, id)` (`GET /v1/account/deposits/{id}`) and `withdrawal_detail(ctx::AssetContext, id)` (`GET /v1/account/withdrawals/{id}`), along with new types `DepositDetail`, `WithdrawalDetail`, `WithdrawalProgressStep` and `WithdrawalProgressSubStep`. Both routes are AP-only (US credentials fail locally with `LongBridgeError` code 403).
+- `DepositDetail.remark` keeps the trimmed reviewer note only when `client_to_see_remark` is true, the deposit is not credited (a missing or `null` `state_code` defaults to protobuf zero value `DepositState.Processing` / `0`), and the note is non-blank; staff-only notes are dropped during decoding so they are never stored or serialized. Receipt URLs (`vochers` / `vouchers`) are not modelled (only `voucher_count`), nor is `modify_template`.
+- `WithdrawalDetail` exposes `admin_remark`, `statement_remark`, receiving bank info, fees (`fee`, `mmf_fee`) and progress steps (`items` → `progress`, `sub_items` → `sub_steps`), while omitting payee personal details (`name`, `bank_account_name`, `payee_address`) and payee-card change history (`records`, `to_be_changed_card`).
+- Record IDs are percent-encoded as a single path segment (encoding every byte except ASCII letters, digits, `-` and `_`). Empty/whitespace IDs fail locally before sending any request with `INVALID_ARGUMENT_CODE` (`-400001`), and empty server records (`id` empty or `"0"`) fail with `RECORD_NOT_FOUND_CODE` (`-404001`).
+- Account amount decoding now also strips thousands separators (e.g. `"1,000.00"`), matching upstream's lenient decimal parser.
+
+### Julia 1.13 performance, concurrency and hygiene optimizations
+
+- `Utils.to_dataframe` now extracts columns via field-specialized helpers with tight column element types (`Vector{T}` for non-nullable fields, `Vector{Union{Missing,T}}` for `Union{Nothing,T}` fields) and safe indexing for arbitrary `AbstractVector`s.
+- Narrowed abstract option struct fields (`GetHistoryExecutionsOptions.page`, `GetAllExecutionsOptions.page`, `SubmitOrderOptions.outside_rth`) to concrete types and made `Cache.CacheItem` immutable.
+- Replaced non-atomic counter-ID cache publication with `@atomic :acquire / :release` copy-on-write snapshots, switched hot `Cache` / `Client` locks to `@lock`, eliminated intermediate string allocations in `Client.sign` and `Utils.symbol_to_counter_id`, and avoided `try-catch` control flow in protocol parsers while propagating `InterruptException`.
+- Deferred `Client.shutdown!` out of `QuoteContext` / `TradeContext` GC finalizers via `@async` so finalizers never trigger locks, logging, or task switches, and expanded `PrecompileTools` workload coverage.
+
 ## v0.18.0 (2026-12-07)
 
 Syncs `longbridge/openapi` v5.7.0 (`617dfda1`), including #642–#646. Upstream v5.6.1 republished v5.6.0 without SDK behavior changes, so it needs no separate Julia update.

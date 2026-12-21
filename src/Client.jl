@@ -78,35 +78,30 @@ function sign(
     app_secret = config.app_secret
     access_token = config.access_token
 
-    # 构建signed_headers和signed_values
-    if !isnothing(access_token) && !isempty(access_token)
+    # 使用 IOBuffer 直接拼接签名输入，避免中间字符串分配
+    io = IOBuffer(sizehint = 256)
+    print(io, method, "|", path, "|", params, "|")
+    if !isempty(access_token)
         signed_headers = "authorization;x-api-key;x-timestamp"
-        signed_values = "authorization:$(access_token)\nx-api-key:$(app_key)\nx-timestamp:$(timestamp)\n"
+        print(io, "authorization:", access_token, "\nx-api-key:", app_key, "\nx-timestamp:", timestamp, "\n")
     else
         signed_headers = "x-api-key;x-timestamp"
-        signed_values = "x-api-key:$(app_key)\nx-timestamp:$(timestamp)\n"
+        print(io, "x-api-key:", app_key, "\nx-timestamp:", timestamp, "\n")
     end
-
-    # 构建待签名字符串
-    query = params  # 查询参数
-
-    # 使用 IOBuffer 避免多次字符串分配
-    io = IOBuffer()
-    print(io, method, "|", path, "|", query, "|", signed_values, "|", signed_headers, "|")
+    print(io, "|", signed_headers, "|")
 
     # 如果有body，添加body的SHA1哈希
     if !isempty(body)
         print(io, bytes2hex(SHA.sha1(body)))
     end
-    str_to_sign = String(take!(io))
-
-    # 最终的待签名字符串
-    final_str_to_sign = string("HMAC-SHA256|", bytes2hex(SHA.sha1(str_to_sign)))
+    # 直接对 IOBuffer 的字节做 SHA1，避免额外构造 str_to_sign String
+    payload_hash = bytes2hex(SHA.sha1(take!(io)))
+    final_str_to_sign = string("HMAC-SHA256|", payload_hash)
 
     # 使用HMAC-SHA256生成签名
     signature = bytes2hex(SHA.hmac_sha256(Vector{UInt8}(app_secret), final_str_to_sign))
 
-    return "HMAC-SHA256 SignedHeaders=$(signed_headers), Signature=$(signature)"
+    return string("HMAC-SHA256 SignedHeaders=", signed_headers, ", Signature=", signature)
 end
 
 # ==================== HTTP Client ====================
@@ -469,7 +464,7 @@ function _cancel_task_field!(client::WSClient, field::Symbol)
 end
 
 function _close_pending_requests!(client::WSClient)
-    lock(client.send_lock) do
+    @lock client.send_lock begin
         for ch in values(client.pending)
             isopen(ch) && close(ch)
         end
@@ -644,7 +639,7 @@ function send_request_packet(client::WSClient, cmd::UInt8, body::Vector{UInt8})
         throw(ArgumentError("WebSocket物理连接不存在"))
     end
 
-    lock(client.send_lock) do
+    @lock client.send_lock begin
         _is_shutdown(client) && throw(LongBridgeError(500, "WebSocket客户端已关闭"))
         _ws_is_open(client.ws) || throw(ArgumentError("WebSocket物理连接不存在"))
         request_id = client.seq_id
@@ -785,9 +780,7 @@ function start_message_loop(client::WSClient)
                         end
 
                         # 派发响应到等待的 channel（如果有 ws_request 在等）
-                        ch = lock(client.send_lock) do
-                            get(client.pending, request_id, nothing)
-                        end
+                        ch = @lock client.send_lock get(client.pending, request_id, nothing)
                         if !isnothing(ch)
                             try
                                 put!(ch, (status_code, body))
@@ -1107,7 +1100,7 @@ function ws_request(
     # 在持锁状态下：分配 seq_id、注册 channel、发送数据包。
     # 这避免了响应在 send 完成与 register 之间到达造成的丢失。
     ch = Channel{Tuple{UInt8,Vector{UInt8}}}(1)
-    request_id = lock(client.send_lock) do
+    request_id = @lock client.send_lock begin
         _is_shutdown(client) && throw(LongBridgeError(500, "WebSocket客户端已关闭"))
         client.connected || throw(ArgumentError("WebSocket客户端未连接"))
         _ws_is_open(client.ws) || throw(ArgumentError("WebSocket物理连接不存在"))
@@ -1120,7 +1113,7 @@ function ws_request(
             delete!(client.pending, rid)
             rethrow()
         end
-        return rid
+        rid
     end
 
     # 等待响应或超时
@@ -1158,9 +1151,7 @@ function ws_request(
         return response_body
     finally
         close(timer)
-        lock(client.send_lock) do
-            delete!(client.pending, request_id)
-        end
+        @lock client.send_lock delete!(client.pending, request_id)
     end
 end
 

@@ -11,7 +11,8 @@ using ..AssetProtocol: GetStockTransfersOptions, _account_value
 
 export AssetContext, statements, statement_download_url,
     bank_cards, edda_applications, stock_transfers_in, stock_transfers_out,
-    reward_records, coupons, coupon_orders, deposits, withdrawals
+    reward_records, coupons, coupon_orders, deposits, withdrawals,
+    deposit_detail, withdrawal_detail
 
 """
     AssetContext(config::Config.Settings)
@@ -81,7 +82,41 @@ function _get_account(ctx, path, params = Dict{String,Any}(); send_channel = tru
     resp.data
 end
 
-_account_list(::Type{T}, obj, key) where {T} = _account_value(Vector{T}, get(obj, key, nothing))
+const _HEX_UPPER = b"0123456789ABCDEF"
+
+function _record_id(id::AbstractString)
+    trimmed = strip(id)
+    isempty(trimmed) && @lperror(INVALID_ARGUMENT_CODE, "id must not be empty")
+    String(trimmed)
+end
+
+_is_unset_id(id::AbstractString) = strip(id) in ("", "0")
+
+function _encode_record_id(id::AbstractString)
+    raw = codeunits(String(id))
+    io = IOBuffer(sizehint = length(raw) * 3)
+    @inbounds for b in raw
+        is_unreserved =
+            (UInt8('A') <= b <= UInt8('Z')) ||
+            (UInt8('a') <= b <= UInt8('z')) ||
+            (UInt8('0') <= b <= UInt8('9')) ||
+            b == UInt8('-') ||
+            b == UInt8('_')
+        if is_unreserved
+            write(io, b)
+        else
+            write(io, UInt8('%'), _HEX_UPPER[(b >> 4) + 1], _HEX_UPPER[(b & 0x0f) + 1])
+        end
+    end
+    String(take!(io))
+end
+
+_deposit_detail_path(id::AbstractString) = "/v1/account/deposits/" * _encode_record_id(id)
+_withdrawal_detail_path(id::AbstractString) = "/v1/account/withdrawals/" * _encode_record_id(id)
+
+function _account_list(::Type{T}, obj, key) where {T}
+    _account_value(Vector{T}, get(obj, key, nothing))
+end
 _filter_code(state) = isnothing(state) || Int(state) == -1 ? nothing : Int(state)
 _unix_seconds(timestamp) = isnothing(timestamp) ? nothing : floor(Int64, datetime2unix(timestamp))
 _page_size(size, limit) = isnothing(size) || size <= 0 ? 20 : min(size, limit)
@@ -189,6 +224,50 @@ function withdrawals(ctx::AssetContext, options::GetWithdrawalsOptions = GetWith
     items = _account_list(Withdrawal, data, :list)
     total = _account_value(Int64, get(data, :total, nothing))
     WithdrawalsResponse(items, total, length(items) >= size)
+end
+
+"""
+Get the details of one deposit record by `Deposit.id` (AP only).
+
+`DepositDetail.remark` keeps the trimmed reviewer note only when the server marks
+it customer-visible (`client_to_see_remark`), the deposit is not credited, and the
+note is non-blank. An empty `id` fails locally with `INVALID_ARGUMENT_CODE` (`-400001`),
+and an empty record from the server fails with `RECORD_NOT_FOUND_CODE` (`-404001`).
+
+Path: `GET /v1/account/deposits/{id}`
+"""
+function deposit_detail(ctx::AssetContext, id::AbstractString)
+    record = _record_id(id)
+    detail = construct(DepositDetail, _get_account(ctx, _deposit_detail_path(record)))
+    if _is_unset_id(detail.id)
+        @lperror(
+            RECORD_NOT_FOUND_CODE,
+            "no deposit record with id $(repr(record)) on this account; use an id from the deposit list",
+        )
+    end
+    detail
+end
+
+"""
+Get the details of one withdrawal record by `Withdrawal.id` (AP only).
+
+Carries `admin_remark`, `statement_remark`, receiving bank details, fees and
+progress steps (`progress` / `sub_steps`). An empty `id` fails locally with
+`INVALID_ARGUMENT_CODE` (`-400001`), and an empty record from the server fails
+with `RECORD_NOT_FOUND_CODE` (`-404001`).
+
+Path: `GET /v1/account/withdrawals/{id}`
+"""
+function withdrawal_detail(ctx::AssetContext, id::AbstractString)
+    record = _record_id(id)
+    detail = construct(WithdrawalDetail, _get_account(ctx, _withdrawal_detail_path(record)))
+    if _is_unset_id(detail.id)
+        @lperror(
+            RECORD_NOT_FOUND_CODE,
+            "no withdrawal record with id $(repr(record)) on this account; use an id from the withdrawal list",
+        )
+    end
+    detail
 end
 
 end # module Asset
