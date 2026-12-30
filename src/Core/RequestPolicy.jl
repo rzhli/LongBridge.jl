@@ -95,19 +95,15 @@ function _parse_claims(text::AbstractString)
     end
 end
 
-function _channel_claim(claims, field)
+function _string_claim(claims, field)
     isnothing(claims) && return nothing
     value = get(claims, field, nothing)
     value isa AbstractString || return nothing
-    channel = strip(value)
-    isempty(channel) ? nothing : String(channel)
+    trimmed = strip(value)
+    isempty(trimmed) ? nothing : String(trimmed)
 end
 
-"""
-Read the account channel from an access token without verifying its claims.
-An undecodable token yields `nothing`; a decoded token without a channel yields `"lb"`.
-"""
-function account_channel(token::AbstractString)
+function _token_claims(token::AbstractString)
     parts = split(chopprefix(token, "Bearer "), '.'; limit = 3)
     length(parts) >= 2 || return nothing
     payload = rstrip(parts[2], '=')
@@ -115,23 +111,52 @@ function account_channel(token::AbstractString)
     remainder = mod(ncodeunits(payload), 4)
     remainder == 1 && return nothing
     encoded = replace(payload, '-' => '+', '_' => '/') * repeat("=", mod(-remainder, 4))
-    claims = _parse_claims(String(base64decode(encoded)))
-    isnothing(claims) && return nothing
-    direct = _channel_claim(claims, :ac)
-    isnothing(direct) || return direct
+    _parse_claims(String(base64decode(encoded)))
+end
+
+function _subject_or_top(claims, subject, field)
+    nested = _string_claim(subject, field)
+    isnothing(nested) ? _string_claim(claims, field) : nested
+end
+
+function _account_info(token::AbstractString)
+    claims = _token_claims(token)
+    isnothing(claims) && return (channel = nothing, app_id = nothing)
     subject = get(claims, :sub, nothing)
-    nested = subject isa AbstractString ? _channel_claim(_parse_claims(subject), :account_channel) : nothing
-    something(nested, _channel_claim(claims, :account_channel), "lb")
+    nested = subject isa AbstractString ? _parse_claims(subject) : nothing
+    channel = @something _string_claim(claims, :ac) _subject_or_top(claims, nested, :account_channel) "lb"
+    (; channel, app_id = _subject_or_top(claims, nested, :app_id))
 end
 
 """
+Read the account channel from an access token without verifying its claims.
+An undecodable token yields `nothing`; a decoded token without a channel yields `"lb"`.
+"""
+account_channel(token::AbstractString) = _account_info(token).channel
+
+"""
+    app_id(token::AbstractString) -> Union{String,Nothing}
+
+Read the app ID from the JSON string in `sub`, then from the top-level `app_id`.
+Values are trimmed; blank or non-string values are skipped. Returns `nothing` for
+an undecodable token or a missing app ID. Like `account_channel`, this does not
+verify the token.
+"""
+app_id(token::AbstractString) = _account_info(token).app_id
+
+"""
 Whether an access token belongs to a Longbridge Hong Kong account.
-True for `lb` and `lb_hk` (ASCII case-insensitive), tokens naming no channel,
-and undecodable tokens.
+True for `lb`, `lb_hk`, missing channels and undecodable tokens. Channels
+containing `papertrading` count only for the `longbridge` app. Comparisons
+ignore surrounding whitespace and ASCII case.
 """
 function is_hong_kong_account(token::AbstractString)
-    channel = account_channel(token)
-    isnothing(channel) || _ascii_lowercase(channel) in ("lb", "lb_hk")
+    account = _account_info(token)
+    isnothing(account.channel) && return true
+    channel = _ascii_lowercase(account.channel)
+    channel in ("lb", "lb_hk") && return true
+    occursin("papertrading", channel) && !isnothing(account.app_id) &&
+        _ascii_lowercase(account.app_id) == "longbridge"
 end
 
 function check_signals_account(token::AbstractString)

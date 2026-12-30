@@ -36,7 +36,8 @@ end
     signals(ctx::SignalContext, opts::SignalsOptions = SignalsOptions()) -> SignalsResponse
 
 按 symbol / 策略 / 催化剂 / 时间范围过滤查询信号，用 `limit` / `offset` 分页。
-长桥香港账户（含无法识别账户渠道的凭证）会在发请求前收到 `LongBridgeError`，
+长桥香港账户（`lb`、`lb_hk`）、渠道缺失或无法解码的凭证，以及由香港应用
+`longbridge` 签发的模拟交易凭证（渠道含 `papertrading`）会在发请求前收到 `LongBridgeError`，
 错误码为 `SIGNALS_NOT_AVAILABLE_CODE`；没有替代接口，不应重试。
 
 端点：`GET /v1/signals`

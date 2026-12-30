@@ -478,10 +478,7 @@ function _parse_delayed_until(value)
 end
 
 _outside_rth_str(value::OutsideRTH.T) =
-    value === OutsideRTH.RTH_ONLY ? "RTH_ONLY" :
-    value === OutsideRTH.ANY_TIME ? "ANY_TIME" :
-    value === OutsideRTH.OVERNIGHT ? "OVERNIGHT" :
-    value === OutsideRTH.OptionPreMarket ? "OPTION_PRE_MARKET" : "UNKNOWN"
+    value === OutsideRTH.UnknownOutsideRth ? "UNKNOWN" : JSON.lower(value)
 
 # Helper: parse optional timestamp
 _parse_optional_time(v) = (isempty(v) || v == "0") ? nothing : to_china_time(v)
@@ -544,6 +541,7 @@ function _orders_to_dataframe(orders::AbstractVector{Order})
         "Submitted At" => [o.submitted_at for o in orders],
         "Delayed Until" => [o.delayed_until for o in orders],
         "Attached Orders" => [o.attached_orders for o in orders],
+        "Outside RTH" => [order.outside_rth for order in orders],
     )
 end
 

@@ -6,13 +6,12 @@
 ## 更新日志
 详细更新说明请见 [NEWS.md](NEWS.md)。
 
-当前版本：**v0.19.0** —— 同步上游 openapi v5.8.0 及 Julia 1.13 全面优化。
+当前版本：**v0.20.0** —— 同步上游 openapi v5.9.0。
 
-### v0.19.0 更新要点
+### v0.20.0 更新要点
 
-- 新增 `deposit_detail(ctx, id)` / `withdrawal_detail(ctx, id)`（仅 AP 账户）以及 `DepositDetail`、`WithdrawalDetail`、`WithdrawalProgressStep`、`WithdrawalProgressSubStep`，返回客户可见备注、收付款银行、手续费及出金进度节点。
-- 解码时自动过滤仅内部可见的入金备注（`DepositDetail.remark`），按单路径段百分号编码记录 ID，并导出 `INVALID_ARGUMENT_CODE`（`-400001`）与 `RECORD_NOT_FOUND_CODE`（`-404001`）。
-- 依据 Julia 1.13 官方手册优化类型稳定性、内存分配与并发安全：字段特化的 `to_dataframe` 与紧凑列类型、具体化选项字段、`@atomic` 写时复制缓存、热路径 `@lock`、`tryparse` 协议解析与无阻塞 GC finalizer。
+- 新增 `OutsideRTH.PreMarketAndOvernight`，主单和附加单均支持期权盘前及夜盘交易。今日与历史订单表新增 `Outside RTH` 列。
+- 使用长桥香港应用签发的模拟交易凭证调用 `signals` 或 `signal` 时，SDK 也会在本地拒绝请求。
 
 参考文档：
 
@@ -422,6 +421,12 @@ replacement = ReplaceOrderOptions(
 `cancel_all_attached=true` 会请求取消全部附加单；不传该字段不等于取消。
 可选字段未设置时不发送，显式的零/false 会保留；`expire_time` 使用 Unix 秒。
 
+期权主单的 `SubmitOrderOptions.outside_rth` 和附加单的 `activate_rth` 可选
+`OutsideRTH.OptionPreMarket`（期权盘前）或 `OutsideRTH.PreMarketAndOvernight`
+（`PRE_MARKET_AND_OVERNIGHT`，期权盘前及夜盘）。可通过 `today_orders(ctx)[!, "Outside RTH"]`、
+`history_orders(ctx)[!, "Outside RTH"]` 或 `order_detail(ctx, id).outside_rth` 查看主单时段。
+行情配置 `enable_overnight` 不影响订单的交易时段。
+
 ### 实时行情订阅
 
 ```julia
@@ -725,7 +730,8 @@ orders = fund_orders(fund_ctx, GetFundOrdersOptions(page=1, size=20))
 - `SignalContext(config)`: 创建上下文（HTTP-only，无需 disconnect）
 - `signals(ctx, ::SignalsOptions)`: 按标的/策略/催化剂/时间过滤查询信号，`limit`/`offset` 分页
 - `signal(ctx, signal_id)`: 单条信号，含 `json_data` 完整分析
-- 长桥香港账户（包括无法识别账户渠道的凭证）不可调用这两个接口；`err.code == SIGNALS_NOT_AVAILABLE_CODE`（`-403001`）表示请求在本地被拒绝，不应重试。
+- 渠道为 `lb`、`lb_hk`、渠道缺失或凭证无法解码时，这两个接口均在本地报 `SIGNALS_NOT_AVAILABLE_CODE`（`-403001`），不应重试。
+- 渠道含 `papertrading` 时，仅应用 ID 为 `longbridge` 的凭证受此限制。两项比较都忽略首尾空白和 ASCII 大小写。`LongBridge.RequestPolicy.app_id(token)` 优先从 `sub` 的 JSON 字符串读取 `app_id`，再回退到顶层，跳过空白值。其他应用或没有应用 ID 的模拟交易凭证不受影响。
 - `security_facts(ctx, ::SecurityFactsOptions)`: 某标的的催化剂事实事件（异常检测、因子读数、来源、文本摘要）
 
 ### 网格交易（GridContext）

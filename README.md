@@ -6,13 +6,12 @@ This is an unofficial SDK, currently for personal use only. Some functions in th
 ## Release Notes
 See [NEWS.md](NEWS.md) for detailed release notes.
 
-Current version: **v0.19.0** — sync with upstream openapi v5.8.0 + Julia 1.13 optimizations.
+Current version: **v0.20.0** — synced with upstream openapi v5.9.0.
 
-### v0.19.0 highlights
+### v0.20.0 highlights
 
-- Adds `deposit_detail(ctx, id)` and `withdrawal_detail(ctx, id)` (AP only), plus `DepositDetail`, `WithdrawalDetail`, `WithdrawalProgressStep` and `WithdrawalProgressSubStep` with customer-visible notes, banks, fees and withdrawal progress steps.
-- Drops staff-only deposit notes during decoding (`DepositDetail.remark`), percent-encodes record IDs as a single path segment, and exposes `INVALID_ARGUMENT_CODE` (`-400001`) and `RECORD_NOT_FOUND_CODE` (`-404001`).
-- Optimizes type stability, allocations and concurrency per Julia 1.13 best practices: specialized `to_dataframe` with tight column types, concrete option struct fields, `@atomic` copy-on-write counter-ID cache, `@lock` on hot paths, `tryparse`-based protocol decoders and non-blocking GC finalizers.
+- `OutsideRTH.PreMarketAndOvernight` enables option pre-market and overnight trading for orders and attached orders. Today's and historical order tables now include an `Outside RTH` column.
+- The SDK now also blocks `signals` and `signal` locally for paper-trading tokens issued to the Longbridge Hong Kong app.
 
 References:
 
@@ -440,6 +439,12 @@ To modify existing attached orders, set `profit_taker_id` / `stop_loss_id` (Int6
 omitting it does not cancel them. Unset optional fields are omitted; explicit
 zero/false are preserved. `expire_time` uses Unix seconds.
 
+For options, set `SubmitOrderOptions.outside_rth` or an attached order's `activate_rth`
+to `OutsideRTH.OptionPreMarket` (option pre-market) or `OutsideRTH.PreMarketAndOvernight`
+(`PRE_MARKET_AND_OVERNIGHT`, option pre-market and overnight). Read the main order's
+mode from `today_orders(ctx)[!, "Outside RTH"]`, `history_orders(ctx)[!, "Outside RTH"]`
+or `order_detail(ctx, id).outside_rth`. The `enable_overnight` quote setting does not select order sessions.
+
 ### Real-time Quote Subscription
 
 ```julia
@@ -717,7 +722,8 @@ decode as `Unknown`; raw numeric codes are available in companion `*_raw` fields
 - `SignalContext(config)`: Create context (HTTP-only, no disconnect needed)
 - `signals(ctx, ::SignalsOptions)`: Query signals, filtered by symbol/strategy/catalyst/time, paged with `limit`/`offset`
 - `signal(ctx, signal_id)`: One signal including the full analysis in `json_data`
-- These two calls are unavailable for Longbridge Hong Kong accounts (including credentials with an unknown account channel). `err.code == SIGNALS_NOT_AVAILABLE_CODE` (`-403001`) means the request was blocked locally and should not be retried.
+- Both calls fail locally with `SIGNALS_NOT_AVAILABLE_CODE` (`-403001`) for `lb`, `lb_hk`, missing channels and undecodable tokens. Do not retry.
+- For channels containing `papertrading`, only app ID `longbridge` triggers this restriction. Comparisons ignore surrounding whitespace and ASCII case. `LongBridge.RequestPolicy.app_id(token)` reads `app_id` from the JSON string in `sub`, then from the top level, skipping blanks. Paper-trading tokens with another app ID or none are unaffected.
 - `security_facts(ctx, ::SecurityFactsOptions)`: A security's catalyst-fact events (anomaly detections, factor readings, sources, NL summaries)
 
 ### Grid Trading (`GridContext`)

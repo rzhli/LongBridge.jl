@@ -222,7 +222,7 @@ end
         @test df isa DataFrame
         @test df[!, "Order ID"] == ["a", "b", "c", "d", "e"]
         @test names(df) == ["Order ID", "Symbol", "Side", "Status", "Order Type", "Quantity",
-            "Price", "Submitted At", "Delayed Until", "Attached Orders"]
+            "Price", "Submitted At", "Delayed Until", "Attached Orders", "Outside RTH"]
         @test page_numbers(before + 1) == ["1", "2", "3"]
         # Every page repeats the caller's filters.
         for request in seen[(before + 1):end]

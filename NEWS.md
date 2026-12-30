@@ -1,5 +1,14 @@
 # Release Notes
 
+## v0.20.0 (2026-12-30)
+
+Syncs `longbridge/openapi` v5.9.0 (`b7a52a79`), including #649 and #653.
+
+- Adds `OutsideRTH.PreMarketAndOvernight` (`PRE_MARKET_AND_OVERNIGHT`, value `5`) for option pre-market and overnight trading. `OutsideRTH.OptionPreMarket` means option pre-market only; its value (`4`) and wire spelling (`OPTION_PRE_MARKET`) are unchanged. Unknown wire values still decode to `OutsideRTH.UnknownOutsideRth`.
+- `submit_order` accepts the new mode in `outside_rth` and in `attached_params.activate_rth`. The attached setting also works with `replace_order`. `today_orders` and `history_orders` append an `Outside RTH` column of type `OutsideRTH.T`, preserving existing column positions. `order_detail` exposes the mode in `outside_rth`, and attached orders decode it in `activate_rth` and `force_only_rth`.
+- `signals`, `signal` and direct requests to the same routes now also fail locally with `SIGNALS_NOT_AVAILABLE_CODE` (`-403001`) for channels containing `papertrading` when the app ID is `longbridge`. Both comparisons ignore surrounding whitespace and ASCII case. Paper-trading tokens from other apps or without an app ID, including API-key tokens, are unaffected. Existing rules for all other channels, undecodable tokens and `security_facts` are unchanged.
+- `LongBridge.RequestPolicy.app_id(token)` reads the first non-blank string `app_id` from the JSON-encoded `sub` claim or the top-level payload. It trims whitespace and returns `nothing` if unavailable. It does not verify the token.
+
 ## v0.19.0 (2026-12-21)
 
 Syncs `longbridge/openapi` v5.8.0 (`a6b5cec0`), including #650, and applies Julia 1.13 codebase optimizations (while preserving Julia 1.10 compatibility).

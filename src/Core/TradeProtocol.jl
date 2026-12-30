@@ -526,14 +526,23 @@ Enable or disable outside regular trading hours
     RTH_ONLY = 1
     ANY_TIME = 2
     OVERNIGHT = 3
+    "Option pre-market"
     OptionPreMarket = 4
+    "Option pre-market and overnight"
+    PreMarketAndOvernight = 5
 end
+
+JSON.lower(value::OutsideRTH.T) =
+    value === OutsideRTH.OptionPreMarket ? "OPTION_PRE_MARKET" :
+    value === OutsideRTH.PreMarketAndOvernight ? "PRE_MARKET_AND_OVERNIGHT" : string(value)
+JSON.lower(::JSON.JSONStyle, value::OutsideRTH.T) = JSON.lower(value)
 
 function JSON.lift(::Type{OutsideRTH.T}, value::AbstractString)
     value == "RTH_ONLY" && return OutsideRTH.RTH_ONLY
     value == "ANY_TIME" && return OutsideRTH.ANY_TIME
     value == "OVERNIGHT" && return OutsideRTH.OVERNIGHT
     value == "OPTION_PRE_MARKET" && return OutsideRTH.OptionPreMarket
+    value == "PRE_MARKET_AND_OVERNIGHT" && return OutsideRTH.PreMarketAndOvernight
     return OutsideRTH.UnknownOutsideRth
 end
 JSON.lift(::Type{OutsideRTH.T}, value::Symbol) = JSON.lift(OutsideRTH.T, String(value))
