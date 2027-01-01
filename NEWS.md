@@ -1,5 +1,10 @@
 # Release Notes
 
+## v0.20.1 (2027-01-01)
+
+- Fixes a `MethodError` when decoding the repeated `symbol` field in `MultiSecurityRequest`, `QuoteSubscribeRequest` and `QuoteUnsubscribeRequest`. Decoding preserves symbol order. Request encoding is unchanged.
+- Adds round-trip tests for multiple symbols, both first-push settings, and selective and full unsubscription.
+
 ## v0.20.0 (2026-12-30)
 
 Syncs `longbridge/openapi` v5.9.0 (`b7a52a79`), including #649 and #653.

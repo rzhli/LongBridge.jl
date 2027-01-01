@@ -541,7 +541,7 @@ function decode(d::ProtoBuf.AbstractProtoDecoder, ::Type{<:MultiSecurityRequest}
     while !message_done(d)
         field_number, wire_type = decode_tag(d)
         if field_number == 1
-            decode!(d, wire_type, symbol)
+            push!(symbol, decode(d, String))
         else
             skip(d, wire_type)
         end
@@ -1228,7 +1228,7 @@ function decode(d::ProtoBuf.AbstractProtoDecoder, ::Type{<:QuoteSubscribeRequest
     while !message_done(d)
         field_number, wire_type = decode_tag(d)
         if field_number == 1
-            decode!(d, wire_type, symbol)
+            push!(symbol, decode(d, String))
         elseif field_number == 2
             decode!(d, wire_type, sub_type)
         elseif field_number == 3
@@ -1287,7 +1287,7 @@ function decode(d::ProtoBuf.AbstractProtoDecoder, ::Type{<:QuoteUnsubscribeReque
     while !message_done(d)
         field_number, wire_type = decode_tag(d)
         if field_number == 1
-            decode!(d, wire_type, symbol)
+            push!(symbol, decode(d, String))
         elseif field_number == 2
             decode!(d, wire_type, sub_type)
         elseif field_number == 3

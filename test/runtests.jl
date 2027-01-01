@@ -79,6 +79,7 @@ include("test_json_migration.jl")
 
 # HTTP 层：共享 client 配置、REST 线路格式、签名与重试策略
 include("test_http_client.jl")
+include("test_quote_requests.jl")
 
 @testset "Config defaults" begin
     direct_cfg = Settings("k", "s", "t", DateTime(2099, 1, 1))

@@ -6,7 +6,11 @@ This is an unofficial SDK, currently for personal use only. Some functions in th
 ## Release Notes
 See [NEWS.md](NEWS.md) for detailed release notes.
 
-Current version: **v0.20.0** — synced with upstream openapi v5.9.0.
+Current version: **v0.20.1** — synced with upstream openapi v5.9.0.
+
+### v0.20.1 highlights
+
+- Fixes a `MethodError` when decoding symbols in multi-security, subscribe and unsubscribe requests. Request encoding is unchanged.
 
 ### v0.20.0 highlights
 
